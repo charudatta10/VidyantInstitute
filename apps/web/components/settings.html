@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - local data</title>
+<!-- @component settings
+     @layer you
+     @inputs all localStorage vidyarthi.* keys; theme preference
+     @outputs localStorage vidyarthi.* export/import/reset; theme changes; postMessage toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--warn:#9a5b00;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0 0 .2rem}h2{font-size:1rem;margin:0 0 .6rem}p{margin:.35rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+label{display:block;font-weight:600;font-size:.84rem;margin:.5rem 0 .15rem}
+input,select,textarea,button{font:inherit}
+input,select,textarea{width:100%;padding:.45rem .55rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:.78rem}
+button{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--bad);border-color:var(--bad)}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:.82rem}
+th,td{border:1px solid var(--line);padding:.32rem .42rem;text-align:left;vertical-align:top}
+th{background:var(--bg);font-size:.76rem;color:var(--muted)}
+.bar{height:8px;background:var(--line);border-radius:999px;overflow:hidden;margin:.6rem 0}
+.bar > i{display:block;height:100%;background:var(--accent);width:0}
+.badge{font-size:.72rem;border:1px solid var(--line);border-radius:999px;padding:.15rem .5rem;color:var(--muted)}
+.badge.ok{color:var(--ok);border-color:currentColor}.badge.warn{color:var(--warn);border-color:currentColor}
+.notice{border:1px dashed var(--line);border-radius:10px;padding:.6rem .7rem;color:var(--muted);font-size:.84rem}
+code{background:var(--soft);padding:.08rem .3rem;border-radius:4px}
+ul{margin:.3rem 0 .2rem 1.1rem;padding:0}li{margin:.2rem 0}
+@media (max-width:860px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Local data</h1>
+    <p class="muted">Everything Vidyarthi stores is under <code>vidyarthi.*</code> in this browser. Nothing is uploaded.</p>
+  </div>
+  <span class="badge" id="usage">0 keys</span>
+</header>
+
+<div class="layout">
+  <div>
+    <section class="card">
+      <h2>Appearance</h2>
+      <label for="theme">Theme</label>
+      <select id="theme">
+        <option value="auto">auto (follow the system)</option>
+        <option value="light">light</option>
+        <option value="dark">dark</option>
+      </select>
+      <p class="muted">The shell and every component apply the same preference.</p>
+    </section>
+
+    <section class="card">
+      <h2>Storage</h2>
+      <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+      <p class="muted" id="usageLine">Measuring local storage...</p>
+      <table>
+        <thead><tr><th>Key</th><th>Size</th><th>Action</th></tr></thead>
+        <tbody id="table"></tbody>
+      </table>
+      <div class="row">
+        <button id="refresh" type="button">Refresh</button>
+        <button class="danger" id="reset" type="button">Reset all Vidyarthi data</button>
+      </div>
+      <p class="muted" id="status" role="status"></p>
+    </section>
+  </div>
+
+  <div>
+    <section class="card">
+      <h2>Export</h2>
+      <p class="muted">Exports every persistent <code>vidyarthi.*</code> key as JSON. Session-only keys are never included.</p>
+      <div class="row">
+        <button class="primary" id="export" type="button">Download local data</button>
+        <button id="copy" type="button">Copy JSON</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Import</h2>
+      <p class="muted">Restores a previous export. Only keys that start with <code>vidyarthi.</code> are accepted; unknown keys are ignored.</p>
+      <textarea id="importText" rows="8" placeholder='{"vidyarthi.xp":"25","vidyarthi.profile":{...}}'></textarea>
+      <div class="row">
+        <label class="muted" for="importFile">Load file</label>
+        <input id="importFile" type="file" accept="application/json,.json"/>
+        <button class="primary" id="import" type="button">Import data</button>
+      </div>
+      <p class="muted" id="importStatus" role="status"></p>
+    </section>
+
+    <section class="card">
+      <h2>Security notes</h2>
+      <ul>
+        <li>Learner signing keys live in <b>sessionStorage</b> only, never in this export.</li>
+        <li>BYOK provider keys are session-only; only the non-secret provider config is persisted.</li>
+        <li>Credentials are signed records, not a blockchain or a token balance.</li>
+        <li>Clearing site data removes local progress. Export first if you need a copy.</li>
+      </ul>
+      <p class="notice">A local export is not a backup of issuer authority. Keep signing keys and issuer public keys separately.</p>
+      <div class="row">
+        <button id="profileBtn" type="button">Identity and keys</button>
+        <button id="verifyBtn" type="button">Verifier</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const PREFIX = "vidyarthi.";
+  const THEME_KEY = "vidyarthi.theme";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+    $("theme").value = theme || "auto";
+  }
+
+  function keys() {
+    const out = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.indexOf(PREFIX) === 0) out.push(key);
+    }
+    return out.sort();
+  }
+
+  function snapshot() {
+    const data = {};
+    for (const key of keys()) data[key] = localStorage.getItem(key);
+    return data;
+  }
+
+  function refresh() {
+    const list = keys();
+    let total = 0;
+    $("table").innerHTML = list.map((key) => {
+      const size = (localStorage.getItem(key) || "").length;
+      total += size;
+      return '<tr><td><code>' + esc(key) + "</code></td><td>" + size + " B</td><td>" +
+        '<button type="button" data-remove="' + esc(key) + '">Remove</button></td></tr>';
+    }).join("") || '<tr><td colspan="3" class="muted">No Vidyarthi keys stored.</td></tr>';
+    $("usage").textContent = list.length + " key" + (list.length === 1 ? "" : "s");
+    $("usageLine").textContent = total + " bytes across " + list.length + " key" + (list.length === 1 ? "" : "s") + ". Typical localStorage limits are several megabytes.";
+    $("bar").style.width = Math.min(100, Math.round(total / 50000 * 100)) + "%";
+    $("table").querySelectorAll("[data-remove]").forEach((button) => {
+      button.addEventListener("click", () => {
+        localStorage.removeItem(button.dataset.remove);
+        $("status").textContent = "Removed " + button.dataset.remove + ".";
+        refresh();
+        post("store", { key: button.dataset.remove });
+        toast("Key removed");
+      });
+    });
+  }
+
+  $("theme").addEventListener("change", () => {
+    const theme = $("theme").value;
+    localStorage.setItem(THEME_KEY, theme);
+    applyTheme(theme);
+    post("theme", { theme });
+    toast("Theme: " + theme);
+  });
+
+  $("export").addEventListener("click", () => {
+    const data = snapshot();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "vidyarthi-local-data.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast("Local data exported");
+  });
+
+  $("copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(JSON.stringify(snapshot(), null, 2)); toast("Local data copied"); }
+    catch { toast("Copy failed; use Download instead"); }
+  });
+
+  function importData(text) {
+    let data;
+    try { data = JSON.parse(text); }
+    catch (error) { $("importStatus").textContent = "Not valid JSON: " + error.message; return; }
+    if (!data || typeof data !== "object" || Array.isArray(data)) { $("importStatus").textContent = "Expected a JSON object of storage keys."; return; }
+    let accepted = 0;
+    let skipped = 0;
+    for (const [key, value] of Object.entries(data)) {
+      if (key.indexOf(PREFIX) !== 0) { skipped += 1; continue; }
+      localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
+      accepted += 1;
+    }
+    $("importStatus").textContent = "Imported " + accepted + " key" + (accepted === 1 ? "" : "s") + (skipped ? ", skipped " + skipped + " non-Vidyarthi key(s)." : ".");
+    refresh();
+    applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+    post("store", { key: PREFIX + "*" });
+    toast("Local data imported");
+  }
+
+  $("import").addEventListener("click", () => importData($("importText").value));
+  $("importFile").addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try { $("importText").value = await file.text(); importData($("importText").value); }
+    catch (error) { $("importStatus").textContent = "Could not read file: " + error.message; }
+    finally { event.target.value = ""; }
+  });
+
+  $("reset").addEventListener("click", () => {
+    if (!confirm("Remove every vidyarthi.* key from this browser? Export first if you need a copy.")) return;
+    for (const key of keys()) localStorage.removeItem(key);
+    $("status").textContent = "All Vidyarthi keys removed. Session keys are unaffected.";
+    applyTheme("auto");
+    refresh();
+    post("store", { key: PREFIX + "*" });
+    toast("Local data reset");
+  });
+
+  $("refresh").addEventListener("click", () => { refresh(); toast("Storage refreshed"); });
+  $("profileBtn").addEventListener("click", () => post("navigate", { target: "profile" }));
+  $("verifyBtn").addEventListener("click", () => post("navigate", { target: "verify" }));
+
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+  refresh();
+})();
+</script>
+</body>
+</html>

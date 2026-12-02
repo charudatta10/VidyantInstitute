@@ -1,16 +1,22 @@
 {
   "name": "vidyarthi",
-  "version": "0.3.0",
-  "description": "Vidyarthi — peer-to-peer, AI-driven micro-learning university (local-first; Fossil courses, vanilla HTML client, PocketBase, Pipelight, BYOK AI, signed credentials).",
+  "version": "0.4.0",
+  "description": "Vidyarthi - atomic Python monorepo and single-file HTML UI for a local-first, AI-assisted, P2P micro-learning university.",
+  "private": true,
   "scripts": {
-    "validate": "python scripts/validate_course.py courses/cybersecurity-101",
-    "serve": "python -m http.server --directory public 8080"
+    "validate": "uv run vidyarthi validate courses/cybersecurity-101",
+    "courses": "uv run vidyarthi courses",
+    "serve": "uv run vidyarthi serve --open",
+    "check": "uv run python tools/check_imports.py && uv run python tools/check_atomic_html.py",
+    "test": "uv run pytest -q",
+    "site": "uv run python tools/build_pages.py"
   },
   "keywords": [
     "education",
     "micro-learning",
     "p2p",
-    "offline-first"
+    "offline-first",
+    "atomic-design"
   ],
   "license": "MIT"
 }

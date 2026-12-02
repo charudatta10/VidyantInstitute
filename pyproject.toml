@@ -1,7 +1,31 @@
 [project]
-name = "vidyarthi"
-version = "0.3.0"
-description = "Vidyarthi — local-first micro-learning university core (course validation, Pipelight assessment adapter, BYOK AI, signed credentials)"
+name = "vidyarthi-workspace"
+version = "0.4.0"
+description = "Vidyarthi atomic monorepo: local-first, AI-assisted, P2P micro-learning university."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pynacl>=1.5",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "apps/cli"]
+
+[tool.uv.sources]
+vidyarthi-core = { workspace = true }
+vidyarthi-mooc = { workspace = true }
+vidyarthi-exam = { workspace = true }
+vidyarthi-credentials = { workspace = true }
+vidyarthi-p2p = { workspace = true }
+vidyarthi-cli = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - progress dashboard</title>
+<!-- @component progress
+     @layer you
+     @inputs localStorage vidyarthi.profile, vidyarthi.xp, vidyarthi.progress, vidyarthi.competency, vidyarthi.credentials, vidyarthi.reports, vidyarthi.reputationLog, vidyarthi.activity
+     @outputs read-only dashboard plus JSON export; postMessage navigate/toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--warn:#9a5b00;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0 0 .2rem}h2{font-size:1rem;margin:0 0 .6rem}p{margin:.35rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem;margin-bottom:12px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:.7rem;background:var(--panel)}
+.stat b{display:block;font-size:1.45rem;line-height:1.1}
+.stat span{font-size:.76rem;color:var(--muted)}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+button{font:inherit;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem;align-items:center}
+.badge{font-size:.72rem;border:1px solid var(--line);border-radius:999px;padding:.15rem .5rem;color:var(--muted)}
+.badge.ok{color:var(--ok);border-color:currentColor}.badge.warn{color:var(--warn);border-color:currentColor}.badge.bad{color:var(--bad);border-color:currentColor}
+.tags{display:flex;gap:.3rem;flex-wrap:wrap}
+table{border-collapse:collapse;width:100%;font-size:.82rem}
+th,td{border:1px solid var(--line);padding:.32rem .42rem;text-align:left;vertical-align:top}
+th{background:var(--bg);font-size:.76rem;color:var(--muted)}
+ul{margin:.3rem 0 .2rem 1.1rem;padding:0}li{margin:.2rem 0}
+.notice{border:1px dashed var(--line);border-radius:10px;padding:.6rem .7rem;color:var(--muted);font-size:.84rem}
+code{background:var(--soft);padding:.08rem .3rem;border-radius:4px}
+@media (max-width:860px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Progress dashboard</h1>
+    <p class="muted" id="identityLine">No local identity yet.</p>
+  </div>
+  <span class="badge" id="updated">-</span>
+</header>
+
+<div class="stats">
+  <div class="stat"><b id="sXp">0</b><span>XP (engagement only)</span></div>
+  <div class="stat"><b id="sLessons">0</b><span>lesson completions</span></div>
+  <div class="stat"><b id="sComp">0</b><span>competency outcomes</span></div>
+  <div class="stat"><b id="sCred">0</b><span>credentials</span></div>
+  <div class="stat"><b id="sReports">0</b><span>assessment reports</span></div>
+  <div class="stat"><b id="sRep">0</b><span>reputation points</span></div>
+</div>
+
+<div class="layout">
+  <div>
+    <section class="card">
+      <h2>Lesson activity</h2>
+      <table>
+        <thead><tr><th>Course</th><th>Module</th><th>When</th></tr></thead>
+        <tbody id="lessonTable"></tbody>
+      </table>
+      <p class="muted" id="lessonLine">No lessons completed yet.</p>
+    </section>
+
+    <section class="card">
+      <h2>Evidence-bound competency</h2>
+      <table>
+        <thead><tr><th>Outcome</th><th>Score</th><th>Evidence</th></tr></thead>
+        <tbody id="compTable"></tbody>
+      </table>
+      <p class="muted" id="compLine">No competency records yet. XP is never converted into competency.</p>
+      <p class="notice">Competency records show demonstrated outcomes with evidence. They are not credits and not a degree.</p>
+    </section>
+  </div>
+
+  <div>
+    <section class="card">
+      <h2>Credentials</h2>
+      <table>
+        <thead><tr><th>Id</th><th>Kind</th><th>Course</th></tr></thead>
+        <tbody id="credTable"></tbody>
+      </table>
+      <p class="muted" id="credLine">No signed credentials stored.</p>
+      <div class="row">
+        <button id="issueBtn" type="button">Issue a credential</button>
+        <button id="verifyBtn" type="button">Open verifier</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Milestones</h2>
+      <div class="tags" id="badges"></div>
+      <p class="muted" id="badgeLine">No milestones yet.</p>
+      <div class="row">
+        <button class="primary" id="export" type="button">Export progress JSON</button>
+        <button id="refresh" type="button">Refresh</button>
+        <button id="settingsBtn" type="button">Local data</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>What this dashboard does not prove</h2>
+      <ul>
+        <li>A badge is a milestone, not a qualification.</li>
+        <li>A competency record is one outcome, not a completed course.</li>
+        <li>A credential is a signed claim; verify its issuer and kind.</li>
+        <li>No central server has confirmed any of these values.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+  const get = (key, fallback) => { try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+  const getInt = (key) => parseInt(localStorage.getItem(key) || "0", 10) || 0;
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  function computeStreak(days) {
+    if (!days.length) return 0;
+    const unique = [...new Set(days)].sort().reverse();
+    const day = (value) => new Date(value + "T00:00:00");
+    let streak = 1;
+    let cursor = day(unique[0]);
+    for (let i = 1; i < unique.length; i += 1) {
+      const previous = day(unique[i]);
+      const diff = Math.round((cursor - previous) / 86400000);
+      if (diff === 1) { streak += 1; cursor = previous; }
+      else if (diff > 1) break;
+    }
+    return streak;
+  }
+
+  function refresh() {
+    const profile = get("vidyarthi.profile", null);
+    const xp = getInt("vidyarthi.xp");
+    const lessons = get("vidyarthi.progress", []);
+    const competency = get("vidyarthi.competency", {});
+    const credentials = get("vidyarthi.credentials", []);
+    const reports = get("vidyarthi.reports", []);
+    const reputationLog = get("vidyarthi.reputationLog", []);
+    const activity = get("vidyarthi.activity", []);
+    const reputation = reputationLog.reduce((sum, entry) => sum + Number(entry.points || 0), 0);
+    const streak = computeStreak(activity);
+
+    $("identityLine").textContent = profile
+      ? profile.name + " - " + profile.learnerId
+      : "No local identity yet. Progress is still stored locally.";
+    $("sXp").textContent = String(xp);
+    $("sLessons").textContent = String(lessons.length);
+    $("sComp").textContent = String(Object.keys(competency).length);
+    $("sCred").textContent = String(credentials.length);
+    $("sReports").textContent = String(reports.length);
+    $("sRep").textContent = String(reputation);
+
+    $("lessonTable").innerHTML = lessons.slice().reverse().map((event) =>
+      "<tr><td>" + esc(event.courseId || "-") + "</td><td>" + esc(event.moduleId || event.lesson || "-") + "</td><td>" + esc(event.at ? new Date(event.at).toLocaleString() : "-") + "</td></tr>"
+    ).join("") || '<tr><td colspan="3" class="muted">No lessons completed.</td></tr>';
+    $("lessonLine").textContent = lessons.length + " completion event" + (lessons.length === 1 ? "" : "s") + "; " + streak + "-day activity streak.";
+
+    $("compTable").innerHTML = Object.entries(competency).map(([outcome, record]) =>
+      "<tr><td>" + esc(outcome) + "</td><td>" + esc(record.score) + "</td><td>" + esc(record.evidence_ref || "-") + "</td></tr>"
+    ).join("") || '<tr><td colspan="3" class="muted">No competency records.</td></tr>';
+    $("compLine").textContent = Object.keys(competency).length + " evidence-bound outcome" + (Object.keys(competency).length === 1 ? "" : "s") + ". XP is never converted into competency.";
+
+    $("credTable").innerHTML = credentials.slice().reverse().map((credential) =>
+      "<tr><td>" + esc(credential.credential_id || "-") + "</td><td>" + esc(credential.kind || "community") + "</td><td>" + esc(credential.course_id || "-") + "</td></tr>"
+    ).join("") || '<tr><td colspan="3" class="muted">No credentials.</td></tr>';
+    $("credLine").textContent = credentials.length + " credential" + (credentials.length === 1 ? "" : "s") + " stored.";
+
+    const milestones = [];
+    if (xp >= 50) milestones.push("50 XP");
+    if (xp >= 200) milestones.push("200 XP");
+    if (streak >= 3) milestones.push("3-day streak");
+    if (streak >= 7) milestones.push("7-day streak");
+    if (Object.keys(competency).length >= 1) milestones.push("first competency");
+    if (credentials.length >= 1) milestones.push("first credential");
+    if (reputation >= 10) milestones.push("contributor");
+    $("badges").innerHTML = milestones.length
+      ? milestones.map((name) => '<span class="badge ok">' + esc(name) + "</span>").join("")
+      : '<span class="badge">none yet</span>';
+    $("badgeLine").textContent = "Milestones mark activity and contribution. They are not qualifications.";
+
+    $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+  }
+
+  $("export").addEventListener("click", () => {
+    const snapshot = {
+      schema_version: "1.0",
+      exported_at: new Date().toISOString(),
+      profile: get("vidyarthi.profile", null),
+      xp: getInt("vidyarthi.xp"),
+      lessons: get("vidyarthi.progress", []),
+      competency: get("vidyarthi.competency", {}),
+      credentials: get("vidyarthi.credentials", []),
+      reports: get("vidyarthi.reports", []),
+      reputation: get("vidyarthi.reputationLog", []),
+      activity: get("vidyarthi.activity", []),
+    };
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "vidyarthi-progress.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast("Progress exported");
+  });
+
+  $("refresh").addEventListener("click", () => { refresh(); toast("Dashboard refreshed"); });
+  $("issueBtn").addEventListener("click", () => post("navigate", { target: "issue" }));
+  $("verifyBtn").addEventListener("click", () => post("navigate", { target: "verify" }));
+  $("settingsBtn").addEventListener("click", () => post("navigate", { target: "settings" }));
+
+  addEventListener("storage", (event) => {
+    if (!event.key || event.key.indexOf("vidyarthi.") === 0) refresh();
+  });
+
+  refresh();
+})();
+</script>
+</body>
+</html>

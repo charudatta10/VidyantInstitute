@@ -11,7 +11,7 @@ adapters. Capabilities (streaming, tools, multimodal) are **optional**.
 Key rules: keys live **in memory** by default; persist only on explicit opt-in
 with encryption. **Never** in repos, peers, assets, or logs. Disclose local vs
 remote inference. Never silently proxy keys through a shared backend
-(see `src/vidyarthi/byok.py`, `public/vidyarthi.html` §3).
+(see `packages/core/src/vidyarthi_core/ai.py`, `apps/web/components/tutor.html` §3).
 
 ## Generation pipeline (§4.3)
 

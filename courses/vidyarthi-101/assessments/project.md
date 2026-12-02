@@ -12,7 +12,7 @@ course/
 
 ## Requirements
 
-1. `course.json` validates: `python scripts/validate_course.py <your-course-dir>`
+1. `course.json` validates: `uv run vidyarthi validate <your-course-dir>`
    (valid `schema_version`, `id` matching `vidyarthi:<subject>:<number>`,
    semver `version`, `language`, one module per lesson directory).
 2. At least two lessons, each with `lesson.md`, Marp-compatible `slides.md`,

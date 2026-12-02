@@ -1,5 +1,32 @@
 # Changelog
 
+## [v0.4.0] - 2026-12-02
+
+### Added (atomic monorepo + single-file UI)
+- uv workspace with five packages (`core`, `mooc`, `exam`, `credentials`, `p2p`)
+  and one composition root (`apps/cli`).
+- `apps/web/` shell plus 13 atomic single-file HTML components: catalog, lesson,
+  quiz, tutor, assessment, credential-issue, credential-verify, sync, roles,
+  reputation, profile, progress, and settings.
+- `tools/check_imports.py` (feature packages may import core only),
+  `tools/check_atomic_html.py` (inline-only, contract-commented components), and
+  `tools/build_pages.py` (static Pages build).
+- 46 pytest tests covering contracts, identity, courses, assessment,
+  credentials, P2P rules, the CLI, and UI atomicity.
+- `docs/ARCHITECTURE.md` with the enforced structural rules.
+
+### Changed
+- Rewrote the README, CI, Pages workflow, Dockerfile, package metadata, and
+  Pipelight pipeline around the uv workspace and the single `vidyarthi` CLI.
+- Browser and Python signers now share canonical JSON, so credentials verify
+  across both.
+- Credential issuance ships PyNaCl for real Ed25519 signatures; the `hmac-dev`
+  stdlib fallback is labelled and limited to local demos.
+
+### Removed
+- Legacy `src/vidyarthi/`, `scripts/`, `main.py`, `public/vidyarthi.html`, and
+  `requirements.txt` superseded by the workspace, CLI, and atomic UI.
+
 ## [v0.3.0] - 2026-10-22
 
 ### Changed (consolidation pass)

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - peer sync lab</title>
+<!-- @component sync
+     @layer p2p
+     @inputs two local replica JSON payloads; user-selected data type
+     @outputs merged replica preview; postMessage toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--warn:#9a5b00;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0 0 .2rem}h2{font-size:1rem;margin:0 0 .6rem}p{margin:.35rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+label{display:block;font-weight:600;font-size:.84rem;margin:.5rem 0 .15rem}
+input,textarea,select,button{font:inherit}
+input,textarea,select{width:100%;padding:.45rem .55rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:.78rem}
+button{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem;align-items:center}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;overflow:auto;max-height:320px;font-size:.75rem}
+.badge{font-size:.72rem;border:1px solid var(--line);border-radius:999px;padding:.15rem .5rem;color:var(--muted)}
+.badge.ok{color:var(--ok);border-color:currentColor}.badge.warn{color:var(--warn);border-color:currentColor}
+.rule{border:1px solid var(--line);border-radius:10px;padding:.6rem .7rem;font-size:.85rem;background:var(--bg)}
+.rule b{display:block;margin-bottom:.15rem}
+ul{margin:.3rem 0 .2rem 1.1rem;padding:0}
+table{border-collapse:collapse;width:100%;font-size:.84rem}
+th,td{border:1px solid var(--line);padding:.35rem .45rem;text-align:left}
+th{background:var(--bg);font-size:.78rem;color:var(--muted)}
+@media (max-width:860px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Peer sync lab</h1>
+    <p class="muted">Reconcile two replicas with published rules. No arbitrary last-write-wins for academic records.</p>
+  </div>
+  <span class="badge" id="strategy">choose a type</span>
+</header>
+
+<section class="card">
+  <label for="type">Data type</label>
+  <select id="type">
+    <option value="course-content">course-content - repository-history-merge</option>
+    <option value="discussion">discussion - preserve identity and ordering</option>
+    <option value="learner-progress" selected>learner-progress - explicit event conflict rules</option>
+    <option value="credential">credential - verify signed record, no merge</option>
+  </select>
+  <p class="rule" id="rule"></p>
+</section>
+
+<div class="layout">
+  <section class="card">
+    <h2>Local replica</h2>
+    <textarea id="local" rows="12"></textarea>
+  </section>
+  <section class="card">
+    <h2>Remote replica</h2>
+    <textarea id="remote" rows="12"></textarea>
+  </section>
+</div>
+
+<section class="card">
+  <div class="row">
+    <button class="primary" id="merge" type="button">Merge</button>
+    <button id="sample" type="button">Load sample</button>
+    <button id="download" type="button">Download merged JSON</button>
+  </div>
+  <p id="status" role="status"></p>
+  <table>
+    <thead><tr><th>Replica</th><th>Records</th><th>Identifiers</th></tr></thead>
+    <tbody id="summary"></tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Merged result</h2>
+  <pre id="output">Press Merge to see the reconciled replica.</pre>
+</section>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  const RULES = {
+    "course-content": {
+      strategy: "repository-history-merge",
+      text: "Course content is merged as repository history. Identical revisions collapse; divergent revisions stay separate for review. Never pick a winner by clock alone.",
+      key: "revision",
+    },
+    "discussion": {
+      strategy: "preserve-identity-and-ordering",
+      text: "Messages are unioned by id and ordered by (timestamp, id). Identity and author order are preserved; a later edit does not erase the original message.",
+      key: "id",
+    },
+    "learner-progress": {
+      strategy: "explicit-event-conflict-rules",
+      text: "The latest event per outcome wins only when event ids differ. Concurrent duplicates are kept. The rule is explicit, not clock-guessed.",
+      key: "outcome_id",
+    },
+    "credential": {
+      strategy: "verify-signed-record-no-merge",
+      text: "Credentials are never merged. The local replica is returned unchanged; each remote record must be verified as a signed credential with its issuer's public key.",
+      key: null,
+    },
+  };
+
+  const SAMPLES = {
+    "course-content": {
+      local: [{ revision: "rev-1", title: "Foundations" }, { revision: "rev-2", title: "Foundations revised" }],
+      remote: [{ revision: "rev-2", title: "Foundations revised" }, { revision: "rev-3", title: "Foundations revised again" }],
+    },
+    "discussion": {
+      local: [{ id: "m1", author: "ada", timestamp: 2, body: "CIA triad first." }],
+      remote: [{ id: "m2", author: "grace", timestamp: 1, body: "Which property?" }, { id: "m1", author: "ada", timestamp: 2, body: "CIA triad first." }],
+    },
+    "learner-progress": {
+      local: [{ outcome_id: "o1", event_id: "e1", timestamp: 1, state: "started" }],
+      remote: [{ outcome_id: "o1", event_id: "e2", timestamp: 2, state: "completed" }, { outcome_id: "o2", event_id: "e3", timestamp: 3, state: "started" }],
+    },
+    "credential": {
+      local: [{ credential_id: "c1", signature: "local-signature" }],
+      remote: [{ credential_id: "c2", signature: "remote-signature" }],
+    },
+  };
+
+  function currentType() { return $("type").value; }
+
+  function refreshRule() {
+    const rule = RULES[currentType()];
+    $("strategy").textContent = rule.strategy;
+    $("strategy").className = "badge " + (currentType() === "credential" ? "warn" : "ok");
+    $("rule").innerHTML = "<b>" + esc(rule.strategy) + "</b>" + esc(rule.text);
+    loadSample();
+  }
+
+  function loadSample() {
+    const sample = SAMPLES[currentType()];
+    $("local").value = JSON.stringify(sample.local, null, 2);
+    $("remote").value = JSON.stringify(sample.remote, null, 2);
+    $("output").textContent = "Press Merge to see the reconciled replica.";
+    $("summary").innerHTML = "";
+    $("status").textContent = "";
+  }
+
+  function parse(id) {
+    try {
+      const value = JSON.parse($(id).value);
+      if (!Array.isArray(value)) throw new Error("expected a JSON array");
+      return value;
+    } catch (error) {
+      throw new Error(id + " replica: " + error.message);
+    }
+  }
+
+  function merge(type, local, remote) {
+    const rule = RULES[type];
+    if (rule.strategy === "verify-signed-record-no-merge") return local.slice();
+    if (type === "learner-progress") {
+      const byOutcome = new Map();
+      for (const event of local) byOutcome.set(event.outcome_id, event);
+      for (const event of remote) {
+        const current = byOutcome.get(event.outcome_id);
+        if (!current || (String(event.event_id) > String(current.event_id)) ||
+            (String(event.event_id) === String(current.event_id) && Number(event.timestamp) > Number(current.timestamp))) {
+          byOutcome.set(event.outcome_id, event);
+        }
+      }
+      return [...byOutcome.values()].sort((a, b) => String(a.outcome_id).localeCompare(String(b.outcome_id)));
+    }
+    const seen = new Map();
+    for (const record of [...local, ...remote]) {
+      const key = String(record[rule.key]);
+      if (!seen.has(key)) seen.set(key, record);
+    }
+    const merged = [...seen.values()];
+    if (type === "discussion") {
+      merged.sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0) || String(a.id).localeCompare(String(b.id)));
+    }
+    return merged;
+  }
+
+  function identifiers(type, records) {
+    const rule = RULES[type];
+    const key = rule.key || "credential_id";
+    return records.map((record) => record[key]).filter((value) => value !== undefined).join(", ") || "-";
+  }
+
+  function refreshSummary(type, local, remote, merged) {
+    const rows = [
+      ["Local", local.length, identifiers(type, local)],
+      ["Remote", remote.length, identifiers(type, remote)],
+      ["Merged", merged.length, identifiers(type, merged)],
+    ];
+    $("summary").innerHTML = rows.map(([name, count, ids]) =>
+      "<tr><td>" + esc(name) + "</td><td>" + esc(count) + "</td><td>" + esc(ids) + "</td></tr>"
+    ).join("");
+  }
+
+  $("merge").addEventListener("click", () => {
+    try {
+      const type = currentType();
+      const local = parse("local");
+      const remote = parse("remote");
+      const merged = merge(type, local, remote);
+      $("output").textContent = JSON.stringify(merged, null, 2);
+      refreshSummary(type, local, remote, merged);
+      $("status").textContent = type === "credential"
+        ? "No merge performed. Remote credentials must be verified individually."
+        : "Merged " + (local.length + remote.length) + " records into " + merged.length + ".";
+      toast("Replicas reconciled");
+    } catch (error) {
+      $("status").textContent = error.message;
+      $("output").textContent = "Merge failed: " + error.message;
+    }
+  });
+
+  $("sample").addEventListener("click", loadSample);
+
+  $("download").addEventListener("click", () => {
+    const text = $("output").textContent;
+    if (text.indexOf("Press Merge") === 0 || text.indexOf("Merge failed") === 0) { toast("Merge first"); return; }
+    const blob = new Blob([text], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "vidyarthi-" + currentType() + "-merged.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast("Merged replica downloaded");
+  });
+
+  $("type").addEventListener("change", refreshRule);
+  refreshRule();
+})();
+</script>
+</body>
+</html>

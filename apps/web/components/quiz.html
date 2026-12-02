@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - quiz engine</title>
+<!-- @component quiz
+     @layer exam
+     @inputs localStorage vidyarthi.quizState; user-selected quiz.json
+     @outputs localStorage vidyarthi.xp, vidyarthi.attempts, vidyarthi.competency; postMessage navigate/toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0 0 .2rem}h2{font-size:1rem;margin:0 0 .5rem}p{margin:.35rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+.q{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 10px;background:var(--bg)}
+.q h3{font-size:.98rem;margin:0 0 .5rem}
+.choices{display:grid;gap:.35rem}
+.choice{text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.45rem .6rem;cursor:pointer;font:inherit}
+.choice:hover{border-color:var(--accent)}
+.choice.correct{border-color:var(--ok);color:var(--ok)}
+.choice.wrong{border-color:var(--bad);color:var(--bad)}
+.answer{display:flex;gap:.4rem;flex-wrap:wrap}
+input[type=text]{flex:1;min-width:160px;padding:.45rem .6rem;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);font:inherit}
+button{font:inherit;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.55;cursor:not-allowed}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.7rem}
+.bar{height:8px;background:var(--line);border-radius:999px;overflow:hidden;margin:.5rem 0}
+.bar > i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+.explain{border-left:3px solid var(--accent);padding:.35rem .6rem;margin:.5rem 0 0;color:var(--muted);font-size:.86rem}
+.badge{font-size:.72rem;border:1px solid var(--line);border-radius:999px;padding:.15rem .5rem;color:var(--muted)}
+.badge.ok{color:var(--ok);border-color:currentColor}
+.notice{border:1px dashed var(--line);border-radius:10px;padding:.6rem .7rem;color:var(--muted);font-size:.84rem}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Quiz engine</h1>
+    <p class="muted" id="lessonLine">Embedded sample: security fundamentals</p>
+  </div>
+  <div style="text-align:right">
+    <span class="badge" id="xpBadge">0 XP</span>
+    <p class="muted" id="scoreLine">0 / 0 answered</p>
+  </div>
+</header>
+
+<section class="card">
+  <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+  <p class="notice">XP is engagement only. A quiz score becomes competency only when you finish and the result is stored with an evidence reference. Neither is a credential.</p>
+  <div id="questions"></div>
+  <div class="row">
+    <button class="primary" id="finish" type="button" disabled>Finish and record competency</button>
+    <button id="reset" type="button">Reset answers</button>
+    <button id="assessment" type="button">Open assessment lab</button>
+    <label class="muted" for="file">Load quiz.json</label>
+    <input id="file" type="file" accept="application/json,.json"/>
+  </div>
+  <p id="status" role="status"></p>
+</section>
+
+<script>
+(() => {
+  "use strict";
+  const XP_KEY = "vidyarthi.xp";
+  const ATTEMPT_KEY = "vidyarthi.attempts";
+  const COMP_KEY = "vidyarthi.competency";
+  const STATE_KEY = "vidyarthi.quizState";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+  const get = (key, fallback) => { try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+  const set = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+  const getInt = (key) => parseInt(localStorage.getItem(key) || "0", 10) || 0;
+  const addXp = (amount) => { localStorage.setItem(XP_KEY, String(getInt(XP_KEY) + amount)); post("store", { key: XP_KEY }); };
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  const SAMPLE = {
+    lesson: "security-fundamentals",
+    questions: [
+      { id: "q1", type: "multiple-choice", prompt: "Which triad defines security principles?",
+        choices: ["CIA", "ABC", "XYZ"], answer: "CIA", explanation: "Confidentiality, Integrity, Availability." },
+      { id: "q2", type: "short-answer", prompt: "Name one common attack surface.",
+        answer_keywords: ["login", "upload", "dependency", "port"], explanation: "Any of: login forms, file uploads, outdated dependencies, open ports." },
+      { id: "q3", type: "multiple-choice", prompt: "What does 'local-first' mean in Vidyarthi?",
+        choices: ["Every layer must run as a separate server", "Core learning works offline; peers sync when available", "All data lives on a central server"],
+        answer: "Core learning works offline; peers sync when available", explanation: "The six layers are logical; a minimal node is browser plus local repositories plus optional PocketBase." }
+    ]
+  };
+
+  let quiz = SAMPLE;
+  let state = get(STATE_KEY, { answers: {}, startedAt: new Date().toISOString() });
+
+  function refreshXp() { $("xpBadge").textContent = getInt(XP_KEY) + " XP"; }
+
+  function answeredCount() { return quiz.questions.filter((question) => state.answers[question.id]).length; }
+  function correctCount() { return quiz.questions.filter((question) => state.answers[question.id] && state.answers[question.id].correct).length; }
+
+  function refreshProgress() {
+    const answered = answeredCount();
+    const total = quiz.questions.length;
+    $("scoreLine").textContent = answered + " / " + total + " answered";
+    $("bar").style.width = total ? Math.round((answered / total) * 100) + "%" : "0%";
+    $("finish").disabled = answered < total;
+    refreshXp();
+  }
+
+  function record(question, correct, chosen) {
+    if (state.answers[question.id]) return;
+    state.answers[question.id] = { correct, chosen, at: new Date().toISOString() };
+    const attempts = get(ATTEMPT_KEY, []);
+    attempts.push({ quiz: quiz.lesson, question: question.id, correct, chosen, at: new Date().toISOString() });
+    set(ATTEMPT_KEY, attempts);
+    if (correct) addXp(10);
+    set(STATE_KEY, state);
+    refreshProgress();
+    post("store", { key: ATTEMPT_KEY });
+    post("store", { key: STATE_KEY });
+  }
+
+  function render() {
+    $("lessonLine").textContent = quiz.lesson ? "Lesson: " + quiz.lesson : "Imported quiz";
+    $("questions").innerHTML = quiz.questions.map((question, index) => {
+      const answered = state.answers[question.id];
+      let body = "";
+      if (question.type === "multiple-choice" || (question.choices && question.choices.length)) {
+        body = '<div class="choices">' + (question.choices || []).map((choice) => {
+          const cls = answered ? (choice === question.answer ? " correct" : (choice === answered.chosen ? " wrong" : "")) : "";
+          return `<button class="choice${cls}" type="button" data-q="${index}" data-choice="${esc(choice)}" ${answered ? "disabled" : ""}>${esc(choice)}</button>`;
+        }).join("") + "</div>";
+      } else {
+        body = `<div class="answer"><input type="text" data-input="${index}" placeholder="Type your answer" ${answered ? "disabled" : ""}/><button type="button" data-check="${index}" ${answered ? "disabled" : ""}>Check</button></div>`;
+      }
+      return `<article class="q"><h3>${index + 1}. ${esc(question.prompt)}</h3>${body}${answered ? `<p class="explain">${answered.correct ? "Correct." : "Try again."} ${esc(question.explanation || "")}</p>` : ""}</article>`;
+    }).join("");
+
+    $("questions").querySelectorAll("[data-choice]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const question = quiz.questions[Number(button.dataset.q)];
+        const correct = button.dataset.choice === question.answer;
+        record(question, correct, button.dataset.choice);
+        render();
+      });
+    });
+    $("questions").querySelectorAll("[data-check]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const index = Number(button.dataset.check);
+        const question = quiz.questions[index];
+        const input = $("questions").querySelector(`[data-input="${index}"]`);
+        const value = (input.value || "").toLowerCase();
+        const keywords = (question.answer_keywords || []).map((word) => String(word).toLowerCase());
+        const correct = keywords.some((word) => value.includes(word));
+        record(question, correct, input.value);
+        render();
+      });
+    });
+    refreshProgress();
+  }
+
+  $("finish").addEventListener("click", () => {
+    const total = quiz.questions.length;
+    const correct = correctCount();
+    const score = total ? Math.round((correct / total) * 10000) / 100 : 0;
+    const at = new Date().toISOString();
+    const outcomeId = "quiz:" + (quiz.lesson || "imported");
+    const competency = get(COMP_KEY, {});
+    competency[outcomeId] = { score, evidence_ref: outcomeId + "@" + at, at };
+    set(COMP_KEY, competency);
+    $("status").textContent = "Recorded " + score + "% for " + outcomeId + ". Evidence reference stored.";
+    refreshProgress();
+    post("store", { key: COMP_KEY });
+    toast("Competency recorded: " + score + "%");
+  });
+
+  $("reset").addEventListener("click", () => {
+    state = { answers: {}, startedAt: new Date().toISOString() };
+    set(STATE_KEY, state);
+    $("status").textContent = "Answers reset. XP already awarded is not revoked.";
+    render();
+  });
+
+  $("assessment").addEventListener("click", () => post("navigate", { target: "assessment" }));
+
+  $("file").addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!Array.isArray(parsed.questions) || !parsed.questions.length) throw new Error("questions must be a non-empty array");
+      quiz = parsed;
+      state = { answers: {}, startedAt: new Date().toISOString() };
+      set(STATE_KEY, state);
+      $("status").textContent = "Loaded " + file.name + " (" + quiz.questions.length + " questions).";
+      render();
+      toast("Quiz loaded");
+    } catch (error) {
+      $("status").textContent = "Could not load quiz: " + error.message;
+    } finally {
+      event.target.value = "";
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

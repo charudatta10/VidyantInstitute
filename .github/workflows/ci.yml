@@ -1,4 +1,5 @@
 name: CI
+
 on:
   push:
     branches: [main, master]
@@ -12,18 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
-      - name: Install
-        run: |
-          pip install uv || true
-          uv sync || pip install -e . || true
+      - name: Install workspace
+        run: uv sync --all-packages --frozen
       - name: Compile check
-        run: python -m compileall src main.py scripts
-      - name: Validate sample course (§3)
-        run: python scripts/validate_course.py courses/cybersecurity-101
+        run: uv run python -m compileall packages apps/cli
+      - name: Enforce import boundaries
+        run: uv run python tools/check_imports.py
+      - name: Check atomic HTML components
+        run: uv run python tools/check_atomic_html.py
+      - name: Validate sample course
+        run: uv run vidyarthi validate courses/cybersecurity-101
       - name: Test
-        run: |
-          pip install pytest || true
-          python -m pytest tests/ -q
+        run: uv run pytest -q

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - lesson reader</title>
+<!-- @component lesson
+     @layer mooc
+     @inputs localStorage vidyarthi.activeCourse, vidyarthi.progress; user-selected lesson.md
+     @outputs localStorage vidyarthi.progress, vidyarthi.xp; postMessage navigate/toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0 0 .2rem}p{margin:.4rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:12px;align-items:start}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px}
+.side{position:sticky;top:12px}
+.module{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:.45rem .55rem;margin:.25rem 0;cursor:pointer;font:inherit}
+.module[aria-current="true"]{border-color:var(--accent);background:var(--soft);font-weight:650}
+.lesson h1,.lesson h2,.lesson h3{margin:1rem 0 .4rem;line-height:1.25}
+.lesson h1{font-size:1.4rem}.lesson h2{font-size:1.15rem}.lesson h3{font-size:1rem}
+.lesson ul,.lesson ol{margin:.4rem 0 .6rem 1.2rem;padding:0}
+.lesson li{margin:.2rem 0}
+.lesson code{background:var(--soft);padding:.08rem .3rem;border-radius:4px}
+.lesson pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto}
+.lesson pre code{background:transparent;padding:0}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.8rem;align-items:center}
+button,input{font:inherit}button{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+input[type=file]{font-size:.8rem;max-width:100%}
+.badge{font-size:.72rem;border:1px solid var(--line);border-radius:999px;padding:.15rem .5rem;color:var(--muted)}
+.badge.ok{color:var(--ok);border-color:currentColor}
+@media (max-width:760px){.layout{grid-template-columns:1fr}.side{position:static}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Lesson reader</h1>
+    <p class="muted" id="courseLine">No active course selected. Open the catalog to choose one.</p>
+  </div>
+  <span class="badge" id="doneBadge">0 completed</span>
+</header>
+
+<div class="layout">
+  <aside class="card side">
+    <h2 style="font-size:.95rem;margin:0 0 .4rem">Modules</h2>
+    <div id="modules"></div>
+    <p class="muted" style="margin-top:.8rem">Load any <code>lesson.md</code> from disk. Rendering is local and minimal.</p>
+    <input id="file" type="file" accept=".md,text/markdown,text/plain"/>
+    <div class="row">
+      <button id="catalog" type="button">Catalog</button>
+      <button id="quizBtn" type="button">Quiz</button>
+    </div>
+  </aside>
+
+  <main class="card">
+    <article class="lesson" id="lesson"></article>
+    <div class="row">
+      <button class="primary" id="complete" type="button">Mark lesson complete (+5 XP)</button>
+      <button id="openQuiz" type="button">Open quiz</button>
+      <span class="muted" id="status" role="status"></span>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const PROGRESS_KEY = "vidyarthi.progress";
+  const XP_KEY = "vidyarthi.xp";
+  const ACTIVE_KEY = "vidyarthi.activeCourse";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+  const get = (key, fallback) => { try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+  const set = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+  const getInt = (key) => parseInt(localStorage.getItem(key) || "0", 10) || 0;
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  const SAMPLE = `# Foundations of Cybersecurity
+
+Security is the practice of protecting systems while still letting people use them. The classic model is the **CIA triad**.
+
+## The three properties
+
+- **Confidentiality** - only authorized people can read data.
+- **Integrity** - data is not changed silently or without detection.
+- **Availability** - authorized people can use systems when they need them.
+
+## Where attacks start
+
+1. Login forms and password reset flows.
+2. File uploads and parsers.
+3. Outdated dependencies.
+4. Open ports and default services.
+
+> A control that improves one property can weaken another. Availability often trades against confidentiality.
+
+## Practice
+
+Name one attack surface in a course platform, then explain which CIA property it threatens most.`;
+
+  const active = get(ACTIVE_KEY, null);
+  let courseId = active ? active.id : "vidyarthi:cybersecurity:101";
+  let moduleId = active && active.modules && active.modules[0] ? active.modules[0].id : "security-fundamentals";
+  let lessonTitle = "Foundations";
+
+  if (active) {
+    $("courseLine").textContent = active.title + " - " + active.id;
+  }
+
+  function renderModules() {
+    const modules = active && active.modules && active.modules.length
+      ? active.modules
+      : [{ id: "security-fundamentals", path: "lessons/01-foundations" }];
+    $("modules").innerHTML = modules.map((mod) =>
+      `<button class="module" type="button" data-module="${esc(mod.id)}" aria-current="${mod.id === moduleId}">${esc(mod.id)}</button>`
+    ).join("");
+    $("modules").querySelectorAll("[data-module]").forEach((button) => {
+      button.addEventListener("click", () => {
+        moduleId = button.dataset.module;
+        lessonTitle = moduleId;
+        renderModules();
+        $("lesson").innerHTML = "<h1>" + esc(moduleId) + "</h1><p class='muted'>Load the matching lesson.md from disk to read its content. The embedded sample is the cybersecurity foundation lesson.</p>";
+        $("status").textContent = "Selected module " + moduleId;
+      });
+    });
+  }
+
+  function inline(text) {
+    return esc(text)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" rel="noreferrer" target="_blank">$1</a>');
+  }
+
+  function markdown(text) {
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    let html = "", inCode = false, code = [], list = null;
+    const closeList = () => { if (list) { html += "</" + list + ">"; list = null; } };
+    for (const line of lines) {
+      if (/^```/.test(line)) {
+        if (inCode) { html += "<pre><code>" + esc(code.join("\n")) + "</code></pre>"; code = []; }
+        inCode = !inCode;
+        continue;
+      }
+      if (inCode) { code.push(line); continue; }
+      const heading = line.match(/^(#{1,6})\s+(.*)$/);
+      if (heading) { closeList(); const level = heading[1].length; html += "<h" + level + ">" + inline(heading[2]) + "</h" + level + ">"; continue; }
+      if (/^\s*[-*]\s+/.test(line)) {
+        if (list !== "ul") { closeList(); html += "<ul>"; list = "ul"; }
+        html += "<li>" + inline(line.replace(/^\s*[-*]\s+/, "")) + "</li>";
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(line)) {
+        if (list !== "ol") { closeList(); html += "<ol>"; list = "ol"; }
+        html += "<li>" + inline(line.replace(/^\s*\d+\.\s+/, "")) + "</li>";
+        continue;
+      }
+      if (/^\s*>\s?/.test(line)) { closeList(); html += "<blockquote>" + inline(line.replace(/^\s*>\s?/, "")) + "</blockquote>"; continue; }
+      if (!line.trim()) { closeList(); continue; }
+      closeList();
+      html += "<p>" + inline(line) + "</p>";
+    }
+    closeList();
+    if (inCode) html += "<pre><code>" + esc(code.join("\n")) + "</code></pre>";
+    return html;
+  }
+
+  function completion() {
+    return get(PROGRESS_KEY, []).filter((event) => event.courseId === courseId);
+  }
+
+  function refreshBadge() {
+    const events = get(PROGRESS_KEY, []);
+    $("doneBadge").textContent = events.length + " completed";
+    $("doneBadge").className = "badge ok";
+    const done = events.some((event) => event.courseId === courseId && event.moduleId === moduleId);
+    $("complete").textContent = done ? "Lesson complete" : "Mark lesson complete (+5 XP)";
+    $("complete").disabled = done;
+  }
+
+  function showLesson(text, title) {
+    lessonTitle = title || lessonTitle;
+    $("lesson").innerHTML = markdown(text);
+    refreshBadge();
+  }
+
+  $("file").addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try {
+      showLesson(await file.text(), file.name.replace(/\.md$/i, ""));
+      $("status").textContent = "Loaded " + file.name;
+      toast("Lesson loaded");
+    } catch (error) {
+      $("status").textContent = "Could not read lesson: " + error.message;
+    } finally {
+      event.target.value = "";
+    }
+  });
+
+  $("complete").addEventListener("click", () => {
+    const events = get(PROGRESS_KEY, []);
+    if (events.some((event) => event.courseId === courseId && event.moduleId === moduleId)) return;
+    events.push({ courseId, moduleId, lesson: lessonTitle, type: "lesson-complete", at: new Date().toISOString() });
+    set(PROGRESS_KEY, events);
+    localStorage.setItem(XP_KEY, String(getInt(XP_KEY) + 5));
+    $("status").textContent = "Recorded completion. XP is engagement only.";
+    refreshBadge();
+    post("store", { key: PROGRESS_KEY });
+    post("store", { key: XP_KEY });
+    toast("Lesson complete");
+  });
+
+  $("catalog").addEventListener("click", () => post("navigate", { target: "catalog" }));
+  $("quizBtn").addEventListener("click", () => post("navigate", { target: "quiz" }));
+  $("openQuiz").addEventListener("click", () => post("navigate", { target: "quiz" }));
+
+  renderModules();
+  showLesson(SAMPLE, "Foundations of Cybersecurity");
+})();
+</script>
+</body>
+</html>

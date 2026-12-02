@@ -24,4 +24,4 @@ Credits = descriptive metadata. Never auto-entitlements.
 Fork → outcomes → AI drafts → checks → review → **pinned release** →
 study that revision. New edits = new revisions.
 
-Validate: `python scripts/validate_course.py <course-dir>`
+Validate: `uv run vidyarthi validate <course-dir>`

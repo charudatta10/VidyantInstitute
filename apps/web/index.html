@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - atomic learning UI</title>
+<!-- @component shell
+     @layer apps
+     @inputs localStorage vidyarthi.*
+     @outputs navigation frame, theme broadcast, stats
+     @note composition root; components stay independent single-file documents -->
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f5f6f8;--panel:#ffffff;--ink:#161a22;--muted:#5d6473;--line:#d9dde6;
+  --accent:#2f6fed;--accent-ink:#ffffff;--ok:#177a4a;--warn:#9a5b00;--bad:#b3261e;
+  --soft:#eef2fb;--radius:14px;--shadow:0 1px 2px #0b122014,0 8px 24px #0b12200d;
+}
+[data-theme="dark"]{
+  --bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;
+  --accent:#7aa2ff;--accent-ink:#0d1220;--ok:#5bd39a;--warn:#ffc266;--bad:#ff8a80;
+  --soft:#1b2130;--shadow:0 1px 2px #0008,0 8px 24px #0006;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{
+  font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,Cantarell,sans-serif;
+  background:var(--bg);color:var(--ink);
+}
+button{font:inherit;color:inherit}
+a{color:var(--accent)}
+.skip{position:absolute;left:-9999px;top:8px;background:var(--panel);padding:.5rem .8rem;border-radius:8px;z-index:20}
+.skip:focus{left:8px}
+.top{
+  display:flex;align-items:center;gap:1rem;justify-content:space-between;
+  padding:.7rem 1rem;border-bottom:1px solid var(--line);background:var(--panel);
+  position:sticky;top:0;z-index:10;
+}
+.brand{display:flex;align-items:baseline;gap:.5rem;font-weight:700;letter-spacing:.2px;text-decoration:none;color:var(--ink)}
+.brand span{font-weight:500;color:var(--muted);font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}
+.tools{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.pill{font-size:.78rem;border:1px solid var(--line);border-radius:999px;padding:.2rem .6rem;color:var(--muted);background:var(--bg)}
+.pill.ok{color:var(--ok);border-color:currentColor}
+.pill.bad{color:var(--bad);border-color:currentColor}
+.btn{
+  border:1px solid var(--line);background:var(--panel);border-radius:10px;
+  padding:.42rem .75rem;cursor:pointer;font-weight:600;
+}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);text-decoration:none;display:inline-block}
+.btn.ghost{background:transparent}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:calc(100dvh - 58px)}
+nav{border-right:1px solid var(--line);background:var(--panel);padding:.8rem;overflow:auto}
+.group{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:1rem .4rem .35rem}
+.group:first-child{margin-top:.2rem}
+.navbtn{
+  display:block;width:100%;text-align:left;border:0;background:transparent;
+  padding:.45rem .55rem;border-radius:9px;cursor:pointer;color:var(--ink);font-size:.93rem;
+}
+.navbtn:hover{background:var(--soft)}
+.navbtn[aria-current="page"]{background:var(--accent);color:var(--accent-ink);font-weight:650}
+main{min-width:0;display:flex;flex-direction:column}
+#home{padding:1.4rem;max-width:1100px;width:100%;margin:0 auto}
+.hero{
+  border:1px solid var(--line);border-radius:20px;padding:1.4rem;background:var(--panel);box-shadow:var(--shadow);
+  display:grid;gap:1rem;grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr);
+}
+.hero h1{margin:0 0 .4rem;font-size:clamp(1.5rem,3vw,2.2rem);line-height:1.15}
+.hero p{margin:0;color:var(--muted);max-width:62ch}
+.hero .actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;align-content:start}
+.stat{border:1px solid var(--line);border-radius:12px;padding:.7rem;background:var(--bg)}
+.stat b{display:block;font-size:1.5rem;line-height:1.1}
+.stat span{font-size:.78rem;color:var(--muted)}
+.section-title{display:flex;align-items:baseline;gap:.6rem;margin:1.6rem 0 .7rem}
+.section-title h2{margin:0;font-size:1.05rem}
+.section-title span{color:var(--muted);font-size:.85rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.8rem}
+.card{
+  border:1px solid var(--line);border-radius:var(--radius);padding:1rem;background:var(--panel);
+  box-shadow:var(--shadow);display:flex;flex-direction:column;gap:.45rem;
+}
+.card h3{margin:0;font-size:.98rem}
+.card p{margin:0;color:var(--muted);font-size:.88rem;flex:1}
+.card .tag{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:700}
+.card .open{align-self:flex-start}
+.stage{display:none;flex:1;min-height:0}
+.stage.on{display:flex;flex-direction:column}
+.stagebar{display:flex;align-items:center;gap:.6rem;padding:.5rem .8rem;border-bottom:1px solid var(--line);background:var(--panel)}
+.stagebar b{font-size:.9rem}
+.stagebar .spacer{flex:1}
+#view{width:100%;border:0;flex:1;min-height:0;background:var(--bg)}
+.toast{
+  position:fixed;right:1rem;bottom:1rem;background:var(--panel);color:var(--ink);
+  border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;
+  padding:.7rem .9rem;box-shadow:var(--shadow);max-width:min(360px,90vw);z-index:30;
+  opacity:0;transform:translateY(8px);pointer-events:none;transition:.18s ease;
+}
+.toast.on{opacity:1;transform:none}
+footer{border-top:1px solid var(--line);padding:.7rem 1rem;color:var(--muted);font-size:.8rem;background:var(--panel)}
+@media (max-width:820px){
+  .layout{grid-template-columns:1fr}
+  nav{border-right:0;border-bottom:1px solid var(--line);display:flex;gap:.3rem;overflow-x:auto;padding:.5rem}
+  .group{display:none}
+  .navbtn{white-space:nowrap;width:auto;border:1px solid var(--line)}
+  .hero{grid-template-columns:1fr}
+  #home{padding:1rem}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="#home">Vidyarthi <span>atomic UI</span></a>
+  <div class="tools">
+    <span id="net" class="pill ok" title="Network status">online</span>
+    <button class="btn" id="themeBtn" type="button" title="Cycle theme">Theme: auto</button>
+  </div>
+</header>
+
+<div class="layout">
+  <nav id="nav" aria-label="Components"></nav>
+  <main id="main">
+    <section id="home">
+      <div class="hero">
+        <div>
+          <h1>Learn, assess, certify - offline first.</h1>
+          <p>
+            Every screen below is an atomic single-file HTML component. No build
+            step, no framework, no server state. Your progress, keys, reports,
+            and credentials stay in this browser unless you export them.
+          </p>
+          <div class="actions">
+            <button class="btn primary" type="button" data-open="catalog">Start with a course</button>
+            <button class="btn" type="button" data-open="profile">Create local identity</button>
+            <button class="btn ghost" type="button" data-open="settings">Local data</button>
+          </div>
+        </div>
+        <div class="stats" aria-label="Local summary">
+          <div class="stat"><b id="sXp">0</b><span>XP (engagement only)</span></div>
+          <div class="stat"><b id="sComp">0</b><span>competency outcomes</span></div>
+          <div class="stat"><b id="sCred">0</b><span>signed credentials</span></div>
+        </div>
+      </div>
+      <div class="section-title"><h2>All components</h2><span>one file each, independently usable</span></div>
+      <div class="cards" id="cards"></div>
+    </section>
+
+    <section class="stage" id="stage" aria-label="Component stage">
+      <div class="stagebar">
+        <button class="btn ghost" id="backBtn" type="button">Back</button>
+        <b id="stageTitle">Component</b>
+        <span class="spacer"></span>
+        <button class="btn ghost" id="reloadBtn" type="button">Reload</button>
+      </div>
+      <iframe id="view" title="Vidyarthi component" referrerpolicy="no-referrer"></iframe>
+    </section>
+  </main>
+</div>
+<footer>
+  Local-first. BYOK AI. Signed records, no blockchain. XP is not competency.
+  Data lives under <code>vidyarthi.*</code> in this browser.
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const COMPONENTS = [
+    { id: "catalog", group: "Learn", title: "Course catalog", file: "components/catalog.html",
+      blurb: "Browse sample course packages, validate a manifest, and import your own course.json." },
+    { id: "lesson", group: "Learn", title: "Lesson reader", file: "components/lesson.html",
+      blurb: "Read a micro-lesson, load lesson.md from disk, and record completion offline." },
+    { id: "quiz", group: "Learn", title: "Quiz engine", file: "components/quiz.html",
+      blurb: "Run multiple-choice and short-answer quizzes. XP is kept separate from competency." },
+    { id: "tutor", group: "Learn", title: "Socratic tutor", file: "components/tutor.html",
+      blurb: "Configure a BYOK provider, see the data-transfer disclosure, and ask for hints." },
+    { id: "assessment", group: "Assess", title: "Assessment lab", file: "components/assessment.html",
+      blurb: "Validate a portable assessment job, apply a rubric, and build an evidence report." },
+    { id: "issue", group: "Assess", title: "Credential issuer", file: "components/credential-issue.html",
+      blurb: "Sign a portable credential with your local key and mark its authority kind." },
+    { id: "verify", group: "Assess", title: "Credential verifier", file: "components/credential-verify.html",
+      blurb: "Verify a signed credential against an issuer public key. No server or chain needed." },
+    { id: "sync", group: "Community", title: "Peer sync lab", file: "components/sync.html",
+      blurb: "Reconcile two replicas with published rules. Credentials are never merged." },
+    { id: "roles", group: "Community", title: "Roles and permissions", file: "components/roles.html",
+      blurb: "Explore the seven flat roles, their scoped actions, and issuer authorization." },
+    { id: "reputation", group: "Community", title: "Reputation ledger", file: "components/reputation.html",
+      blurb: "Award XP, reputation, and evidence-bound competency with an anti-farming limit." },
+    { id: "profile", group: "You", title: "Identity and keys", file: "components/profile.html",
+      blurb: "Create a local learner id and an Ed25519 keypair. The signing key stays in this session." },
+    { id: "progress", group: "You", title: "Progress dashboard", file: "components/progress.html",
+      blurb: "See XP, streaks, badges, evidence-bound competency, and signed credentials." },
+    { id: "settings", group: "You", title: "Local data", file: "components/settings.html",
+      blurb: "Export or reset local data, change the theme, and inspect storage usage." },
+  ];
+
+  const THEME_KEY = "vidyarthi.theme";
+  const nav = document.getElementById("nav");
+  const cards = document.getElementById("cards");
+  const stage = document.getElementById("stage");
+  const home = document.getElementById("home");
+  const view = document.getElementById("view");
+  const stageTitle = document.getElementById("stageTitle");
+  const themeBtn = document.getElementById("themeBtn");
+  const net = document.getElementById("net");
+  const toastEl = document.getElementById("toast");
+  let current = null;
+  let toastTimer = 0;
+
+  const get = (key, fallback) => {
+    try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw); }
+    catch { return fallback; }
+  };
+  const one = (key, fallback) => {
+    try { const raw = localStorage.getItem(key); return raw === null ? fallback : parseInt(raw, 10) || 0; }
+    catch { return fallback; }
+  };
+  const count = (value) => Array.isArray(value) ? value.length : (value && typeof value === "object" ? Object.keys(value).length : 0);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+
+  function toast(message) {
+    toastEl.textContent = message || "Done";
+    toastEl.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("on"), 2600);
+  }
+
+  function applyTheme(theme) {
+    const value = ["auto", "light", "dark"].includes(theme) ? theme : "auto";
+    if (value === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", value);
+    themeBtn.textContent = "Theme: " + value;
+    localStorage.setItem(THEME_KEY, value);
+    try { if (current) view.contentWindow.postMessage({ source: "vidyarthi", type: "theme", theme: value }, "*"); } catch {}
+  }
+
+  function cycleTheme() {
+    const order = ["auto", "light", "dark"];
+    const now = localStorage.getItem(THEME_KEY) || "auto";
+    applyTheme(order[(order.indexOf(now) + 1) % order.length]);
+  }
+
+  function refreshStats() {
+    document.getElementById("sXp").textContent = String(one("vidyarthi.xp", 0));
+    document.getElementById("sComp").textContent = String(count(get("vidyarthi.competency", {})));
+    document.getElementById("sCred").textContent = String(count(get("vidyarthi.credentials", [])));
+  }
+
+  function byId(id) { return COMPONENTS.find((item) => item.id === id) || null; }
+
+  function buildNav() {
+    const groups = [...new Set(COMPONENTS.map((item) => item.group))];
+    nav.innerHTML = groups.map((group) => {
+      const buttons = COMPONENTS.filter((item) => item.group === group).map((item) =>
+        `<button class="navbtn" type="button" data-open="${esc(item.id)}">${esc(item.title)}</button>`
+      ).join("");
+      return `<div class="group">${esc(group)}</div>${buttons}`;
+    }).join("");
+  }
+
+  function buildCards() {
+    cards.innerHTML = COMPONENTS.map((item) => `
+      <article class="card">
+        <span class="tag">${esc(item.group)}</span>
+        <h3>${esc(item.title)}</h3>
+        <p>${esc(item.blurb)}</p>
+        <button class="btn open" type="button" data-open="${esc(item.id)}">Open</button>
+      </article>`).join("");
+  }
+
+  function markActive(id) {
+    nav.querySelectorAll("[data-open]").forEach((button) => {
+      if (button.dataset.open === id) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+  }
+
+  function open(id, push = true) {
+    const item = byId(id);
+    if (!item) return;
+    current = item;
+    stageTitle.textContent = item.title;
+    home.style.display = "none";
+    stage.classList.add("on");
+    view.title = item.title;
+    view.src = item.file;
+    markActive(id);
+    if (push) history.replaceState(null, "", "#" + id);
+    refreshStats();
+  }
+
+  function goHome(push = true) {
+    current = null;
+    stage.classList.remove("on");
+    home.style.display = "";
+    view.removeAttribute("src");
+    markActive("");
+    if (push) history.replaceState(null, "", "#home");
+    refreshStats();
+  }
+
+  function route() {
+    const id = (location.hash || "").replace(/^#/, "");
+    if (id && id !== "home" && byId(id)) open(id, false);
+    else goHome(false);
+  }
+
+  nav.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-open]");
+    if (button) open(button.dataset.open);
+  });
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-open]");
+    if (button) open(button.dataset.open);
+  });
+  document.getElementById("backBtn").addEventListener("click", () => goHome());
+  document.getElementById("reloadBtn").addEventListener("click", () => {
+    if (current) view.src = current.file + "?reload=" + Date.now();
+  });
+  themeBtn.addEventListener("click", cycleTheme);
+
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.source !== "vidyarthi") return;
+    const payload = data.payload && typeof data.payload === "object" ? data.payload : {};
+    const target = data.target || payload.target;
+    const theme = data.theme || payload.theme;
+    if (data.type === "navigate" && target) open(target);
+    else if (data.type === "toast") toast(data.message || payload.message || "Done");
+    else if (data.type === "theme" && theme) applyTheme(theme);
+    else if (data.type === "home") goHome();
+    refreshStats();
+  });
+
+  window.addEventListener("storage", (event) => {
+    if (!event.key || event.key.indexOf("vidyarthi.") === 0) {
+      refreshStats();
+      if (event.key === THEME_KEY) applyTheme(event.newValue || "auto");
+    }
+  });
+  window.addEventListener("hashchange", route);
+  window.addEventListener("online", () => { net.textContent = "online"; net.className = "pill ok"; });
+  window.addEventListener("offline", () => { net.textContent = "offline"; net.className = "pill bad"; });
+
+  buildNav();
+  buildCards();
+  applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+  refreshStats();
+  route();
+})();
+</script>
+</body>
+</html>
