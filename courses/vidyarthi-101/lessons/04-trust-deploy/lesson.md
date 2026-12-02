@@ -8,7 +8,7 @@ Exchange repos, discussions, artifacts, reviews, signed records. Study offline,
 queue changes, sync on reconnect. Conflicts are **per-type**: history-merge for
 content, identity+ordering for discussions, explicit event rules for progress —
 and **credentials are verified as signed records, never merged**. No
-last-write-wins for academic records (see `src/vidyarthi/sync.py`).
+last-write-wins for academic records (see `packages/p2p/src/vidyarthi_p2p/sync.py`).
 
 ## Gamification (§7) — XP ≠ competency
 

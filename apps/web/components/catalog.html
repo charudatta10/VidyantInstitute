@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - course catalog</title>
+<!-- @component catalog
+     @layer mooc
+     @inputs localStorage vidyarthi.catalog, vidyarthi.activeCourse; user-selected course.json
+     @outputs vidyarthi.catalog, vidyarthi.activeCourse; postMessage navigate/toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--warn:#9a5b00;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:14px}
+h1{font-size:1.35rem;margin:0 0 .25rem}h2{font-size:1rem;margin:0 0 .6rem}p{margin:.3rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.course{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:.4rem}
+.course h3{margin:0;font-size:.98rem}
+.tags{display:flex;gap:.3rem;flex-wrap:wrap}
+.tag{font-size:.7rem;border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;color:var(--muted)}
+.tag.ok{color:var(--ok);border-color:currentColor}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem}
+button,input{font:inherit}button{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--bad);border-color:var(--bad)}
+input[type=file]{max-width:100%;font-size:.82rem}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;max-height:280px;font-size:.76rem}
+ul{margin:.2rem 0 .2rem 1.1rem;padding:0}li{margin:.15rem 0}
+code{background:var(--soft);padding:.08rem .3rem;border-radius:4px}
+.bad{color:var(--bad)}.good{color:var(--ok)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Course catalog</h1>
+    <p class="muted">Versioned course packages. Import any <code>course.json</code>; validation runs in this file.</p>
+  </div>
+  <span class="tag" id="count">0 courses</span>
+</header>
+
+<section class="card">
+  <h2>Packages</h2>
+  <div class="grid" id="courses"></div>
+  <div class="row">
+    <label class="muted" for="file">Import course.json</label>
+    <input id="file" type="file" accept="application/json,.json"/>
+    <button class="danger" id="clear" type="button">Clear imports</button>
+  </div>
+  <p class="muted" id="status" role="status"></p>
+</section>
+
+<section class="card" id="detailCard" hidden>
+  <h2 id="detailTitle">Package</h2>
+  <div class="tags" id="detailTags"></div>
+  <p class="muted" id="detailMeta"></p>
+  <ul id="detailOutcomes"></ul>
+  <pre id="detailJson"></pre>
+  <div class="row">
+    <button class="primary" id="study" type="button">Study this course</button>
+    <button id="validate" type="button">Re-run validation</button>
+  </div>
+  <p id="validation"></p>
+</section>
+
+<script>
+(() => {
+  "use strict";
+  const CATALOG_KEY = "vidyarthi.catalog";
+  const ACTIVE_KEY = "vidyarthi.activeCourse";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+  const get = (key, fallback) => { try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+  const set = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  const SAMPLES = [
+    {
+      schema_version: "1.0", id: "vidyarthi:cybersecurity:101", title: "Foundations of Cybersecurity",
+      version: "1.0.0", language: "en", level: "beginner",
+      credits: { value: 2, system: "vidyarthi-proposed" },
+      outcomes: ["Explain fundamental security principles", "Identify common attack surfaces"],
+      modules: [{ id: "security-fundamentals", path: "lessons/01-foundations" }],
+    },
+    {
+      schema_version: "1.0", id: "vidyarthi:platform:101", title: "Vidyarthi Platform Orientation",
+      version: "1.0.0", language: "en", level: "beginner",
+      credits: { value: 1, system: "vidyarthi-proposed" },
+      outcomes: [
+        "Describe Vidyarthi's local-first architecture and six logical layers",
+        "Author a valid versioned course package",
+        "Configure a BYOK AI provider without leaking credentials",
+        "Explain the Pipelight assessment workflow and evidence model",
+        "Distinguish XP, competency, credits, and portable credentials"
+      ],
+      modules: [
+        { id: "foundations", path: "lessons/01-foundations" },
+        { id: "course-packages", path: "lessons/02-content" },
+        { id: "ai-assessment", path: "lessons/03-ai-assessment" },
+        { id: "trust-deploy", path: "lessons/04-trust-deploy" }
+      ],
+    },
+  ];
+
+  function validateCourse(course) {
+    const errors = [];
+    for (const field of ["schema_version", "id", "title", "version", "language"]) {
+      if (!course[field]) errors.push("missing required field: " + field);
+    }
+    if (course.schema_version && course.schema_version !== "1.0") errors.push("unsupported schema_version: " + course.schema_version);
+    if (course.id && !/^vidyarthi:[a-z0-9-]+:[a-z0-9-]+$/.test(course.id)) errors.push("invalid id format: " + course.id);
+    if (course.version && !/^\d+\.\d+\.\d+$/.test(String(course.version))) errors.push("invalid version (expected semver): " + course.version);
+    if (course.credits && (typeof course.credits !== "object" || !("value" in course.credits) || !("system" in course.credits))) {
+      errors.push("credits must be an object with value and system (descriptive only)");
+    }
+    (course.modules || []).forEach((mod, index) => {
+      if (!mod || !mod.id || !mod.path) errors.push("module " + index + " must have id and path");
+    });
+    return errors;
+  }
+
+  let imported = get(CATALOG_KEY, []);
+  let selected = null;
+
+  function allCourses() {
+    const byId = new Map();
+    for (const course of [...SAMPLES, ...imported]) byId.set(course.id, course);
+    return [...byId.values()];
+  }
+
+  function render() {
+    const courses = allCourses();
+    $("count").textContent = courses.length + " course" + (courses.length === 1 ? "" : "s");
+    $("courses").innerHTML = courses.map((course, index) => `
+      <article class="course">
+        <h3>${esc(course.title || "Untitled")}</h3>
+        <div class="tags">
+          <span class="tag">${esc(course.id || "no id")}</span>
+          <span class="tag">v${esc(course.version || "?")}</span>
+          <span class="tag">${esc(course.level || "unlevelled")}</span>
+          <span class="tag ok">${(course.modules || []).length} modules</span>
+        </div>
+        <p class="muted">${esc((course.outcomes || [])[0] || "No outcomes listed")}</p>
+        <button data-index="${index}" type="button">Inspect</button>
+      </article>`).join("");
+    $("courses").querySelectorAll("button[data-index]").forEach((button) => {
+      button.addEventListener("click", () => inspect(courses[Number(button.dataset.index)]));
+    });
+    if (selected) {
+      const again = courses.find((course) => course.id === selected.id);
+      if (again) inspect(again, false);
+    }
+  }
+
+  function inspect(course, scroll = true) {
+    selected = course;
+    $("detailCard").hidden = false;
+    $("detailTitle").textContent = course.title || "Package";
+    $("detailTags").innerHTML = `
+      <span class="tag">${esc(course.id || "")}</span>
+      <span class="tag">v${esc(course.version || "")}</span>
+      <span class="tag">${esc(course.language || "")}</span>
+      <span class="tag">${esc(course.credits ? course.credits.value + " " + course.credits.system : "no credits")}</span>`;
+    $("detailMeta").textContent = "Modules: " + (course.modules || []).map((mod) => mod.id).join(", ");
+    $("detailOutcomes").innerHTML = (course.outcomes || []).map((outcome) => `<li>${esc(outcome)}</li>`).join("");
+    $("detailJson").textContent = JSON.stringify(course, null, 2);
+    const errors = validateCourse(course);
+    $("validation").innerHTML = errors.length
+      ? '<span class="bad">INVALID</span><br>' + errors.map(esc).join("<br>")
+      : '<span class="good">VALID</span> - manifest matches the published rules.';
+    if (scroll) $("detailCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  $("file").addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try {
+      const course = JSON.parse(await file.text());
+      const errors = validateCourse(course);
+      if (errors.length) {
+        $("status").innerHTML = '<span class="bad">Import rejected:</span> ' + errors.map(esc).join("; ");
+        return;
+      }
+      imported = imported.filter((item) => item.id !== course.id);
+      imported.push(course);
+      set(CATALOG_KEY, imported);
+      $("status").textContent = "Imported " + course.id + " (" + file.name + ").";
+      inspect(course, false);
+      render();
+      post("store", { key: CATALOG_KEY });
+      toast("Course imported");
+    } catch (error) {
+      $("status").innerHTML = '<span class="bad">Not valid JSON:</span> ' + esc(error.message);
+    } finally {
+      event.target.value = "";
+    }
+  });
+
+  $("clear").addEventListener("click", () => {
+    imported = [];
+    localStorage.removeItem(CATALOG_KEY);
+    $("status").textContent = "Imported courses cleared. Samples remain.";
+    $("detailCard").hidden = true;
+    render();
+    post("store", { key: CATALOG_KEY });
+    toast("Imports cleared");
+  });
+
+  $("study").addEventListener("click", () => {
+    if (!selected) return;
+    set(ACTIVE_KEY, selected);
+    post("store", { key: ACTIVE_KEY });
+    post("navigate", { target: "lesson" });
+  });
+
+  $("validate").addEventListener("click", () => {
+    if (!selected) return;
+    const errors = validateCourse(selected);
+    $("validation").innerHTML = errors.length
+      ? '<span class="bad">INVALID</span><br>' + errors.map(esc).join("<br>")
+      : '<span class="good">VALID</span> - manifest matches the published rules.';
+    toast(errors.length ? "Validation failed" : "Validation passed");
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

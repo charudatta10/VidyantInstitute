@@ -1,111 +1,197 @@
-# Vidyarthi — Digital Distributed University
+# Vidyarthi - Digital Distributed University
 
-> **Repo renamed:** `charudatta10/SageEduMint` → `charudatta10/VidyantInstitute`.
-> Local origin updated to `https://github.com/charudatta10/VidyantInstitute.git`.
-> Product spec renamed: **SageEduMint / OpenDAO University → Vidyarthi** per
-> `Vidyarthi_White_Paper.docx` (v0.1 — Initial Proposal, 11 Oct 2026, status: Proposed architecture).
+Vidyarthi is a peer-to-peer, AI-assisted micro-learning university: versioned
+course packages, an offline-first web UI, portable assessment jobs, user-owned
+AI providers, peer sync, and signed credentials.
 
-Vidyarthi is a **peer-to-peer, AI-driven micro-learning university**: version-controlled
-course repositories, a minimal offline-capable web client, automated assessment pipelines,
-user-controlled AI providers, peer networking, gamification, and cryptographically
-verifiable credentials. **Local-first, not unconditionally decentralized.**
+The repository is an **atomic Python monorepo** with a build-free,
+single-file-per-component HTML UI.
 
-Full spec: [white_paper.md](white_paper.md) (distilled from `Vidyarthi_White_Paper.docx`).
-Courses: [`courses/cybersecurity-101/`](courses/cybersecurity-101/) (sample) and
-[`courses/vidyarthi-101/`](courses/vidyarthi-101/) (**Vidyarthi Platform Orientation** —
-this repo's documentation as a micro-course: 4 lessons with Marp slides, quizzes,
-exercises, rubric, and capstone project).
-Single-file client prototype: [`public/vidyarthi.html`](public/vidyarthi.html).
+- **Local-first**, not unconditionally decentralized.
+- **No blockchain, DAO, token, or NFT.** Signed records replicated across peers
+  are the starting point; consensus is added only if a demonstrated governance
+  need justifies it.
+- **No biometric proctoring.** Assessment relies on deterministic tests,
+  evidence, and scoped human review.
+- **BYOK AI.** Keys stay in memory or session storage and are never persisted
+  in plain text or written to repositories.
 
-## What changed (SageEduMint/OpenDAO → Vidyarthi v0.1)
+Full decision log: [docs/DECISIONS.md](docs/DECISIONS.md).
+Architecture rules: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-| Before | Now (v0.1) |
-| --- | --- |
-| DAO governance + tokenized voting, NFT degrees | Explicit academic roles, **no token/cryptocurrency**; signed portable credentials (§8) |
-| Blockchain-first (Celestia + EVM rollup, ERC-721) | **Blockchain deferred** — signed records + append-only history first (§8.4) |
-| IPFS/OrbitDB/Ceramic, Filecoin, Kademlia DHT + torrents | **Fossil SCM** for courses + sync; **PocketBase** coordination only; optional Rust/libp2p peer service |
-| Next.js/React, Tailwind/Alpine PWA | **Single HTML5 + vanilla JS/CSS** client, WASM for portable execution (§9.1) |
-| Ollama-only AI | **BYOK**: hosted, OpenAI-compatible, Ollama/llama.cpp, institutional gateway; keys memory-only (§4) |
-| Ad-hoc grading scripts | **Pipelight CI** pipelines + restricted Rust/WASM runner, versioned rubrics, signed reports (§5) |
-| XP/reputation mixed with credentials | **XP ≠ competency**: engagement, reputation, competency, credits tracked separately (§7) |
+## Quick start
 
-Legacy OpenDAO/SageEduMint code (Next.js app, Express server, PoW chain, NFT minting,
-DHT/torrent sharing, DAO voting, wallet identity, PUCL tiers) was **removed in v0.2.0**
-(see [CHANGELOG.md](CHANGELOG.md)). Implementation lives in [`src/vidyarthi/`](src/vidyarthi/)
-with schemas in [`schemas/`](schemas/); [`src/security/`](src/security/) holds the §10
-access-control/privacy helpers.
-
-## Architecture — six logical layers (§2)
-
-| Layer | Responsibility | Proposed technology |
-| --- | --- | --- |
-| Learning interface | Lessons, quizzes, dashboards, offline interaction | HTML5, vanilla JS, CSS |
-| Academic content | Course packages, history, projects, references | Fossil SCM, Markdown, JSON |
-| Application coordination | Accounts, discovery, sync metadata (NOT canonical authority) | PocketBase |
-| AI assistance | Tutoring, generation, feedback | BYOK adapters + local endpoints |
-| Execution & assessment | Validation, test execution, scoring | Pipelight, Rust, WASM |
-| Distribution & trust | Peer sync, signed results, credentials | Fossil sync, optional libp2p, Ed25519 |
-
-Deployment profiles: **A** personal (browser + local repos + optional local AI) →
-**B** community (+ PocketBase, P2P sync, assessment jobs) → **C** institutional
-(+ authorized assessors, issuer keys, governance). All share course/credential formats.
-
-## Getting started
-
-Requirements: **Python ≥ 3.13** (no Node.js dependencies — the client is dependency-free
-vanilla HTML/JS/CSS). Clone:
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.13.
 
 ```bash
 git clone https://github.com/charudatta10/VidyantInstitute.git
 cd VidyantInstitute
+
+uv sync --all-packages     # install the workspace
+uv run pytest -q           # 46 package, CLI, and UI tests
+
+uv run vidyarthi info
+uv run vidyarthi validate courses/cybersecurity-101
+uv run vidyarthi courses
+uv run vidyarthi serve --open
 ```
 
-## Quickstart (Phase I — local learning loop)
+`vidyarthi serve` serves `apps/web/` at <http://127.0.0.1:8080/>. Every
+component also opens directly from disk without a server or build step.
+
+## Monorepo layout
+
+```text
+apps/
+  cli/                  single composition root: `vidyarthi` command
+  web/                  composition shell + one atomic file per component
+    index.html
+    components/*.html
+packages/
+  core/                 contracts, Ed25519 identity, BYOK adapters
+  mooc/                 course manifests and on-disk validation
+  exam/                 portable assessment jobs, rubrics, reports
+  credentials/          credential issuance, verification, append-only log
+  p2p/                  sync rules, scoped roles, reputation
+courses/                sample course packages
+schemas/                published JSON schemas
+tools/                  import checker, atomic-HTML checker, Pages builder
+tests/                  package, CLI, and UI tests
+docs/                   decisions and architecture
+pipelight/              CI pipeline definition
+pocketbase/             optional coordination schema
+```
+
+### Dependency rule
+
+```text
+apps/*  ->  any package
+packages/core  ->  nothing internal
+packages/{mooc,exam,credentials,p2p}  ->  core only
+```
+
+Feature packages never import one another. `apps/cli` is the only place that
+composes them. `uv run python tools/check_imports.py` enforces this in CI.
+
+Every package boundary uses strict Pydantic models. `extra="forbid"` is the
+default for shared contracts; models that must preserve forward-compatible
+payloads opt in explicitly. Modules are stateless: callers pass data in and get
+data back.
+
+## Atomic web UI
+
+`apps/web/index.html` is the composition root. It renders navigation and loads
+one component at a time in an iframe:
+
+| Group | Components |
+| --- | --- |
+| Learn | `catalog`, `lesson`, `quiz`, `tutor` |
+| Assess and certify | `assessment`, `credential-issue`, `credential-verify` |
+| Community | `sync`, `roles`, `reputation` |
+| You | `profile`, `progress`, `settings` |
+
+Each file in `apps/web/components/` is a complete HTML document with inline CSS
+and inline JavaScript:
+
+- no framework, CDN, build step, font, or network asset
+- independently openable and usable
+- communicates with the shell through `postMessage`
+- persists only under `vidyarthi.*` `localStorage` keys
+- never persists signing keys or provider API keys to `localStorage`
+
+Run `uv run python tools/check_atomic_html.py` after editing a component. The
+checker verifies the document shape, inline-only assets, the `@component`
+contract comment, and the storage-key prefix.
+
+### Local data keys
+
+| Key | Purpose |
+| --- | --- |
+| `vidyarthi.theme` | `auto`, `light`, or `dark` |
+| `vidyarthi.profile` | local learner id and public key |
+| `vidyarthi.keyBackend` | session key backend marker (sessionStorage) |
+| `vidyarthi.signingKey` | private key (sessionStorage only) |
+| `vidyarthi.catalog` | imported course manifests |
+| `vidyarthi.activeCourse` | selected course |
+| `vidyarthi.progress` | lesson completion events |
+| `vidyarthi.xp` | engagement points (never competency) |
+| `vidyarthi.attempts` | per-question attempts |
+| `vidyarthi.quizState` | in-progress quiz answers |
+| `vidyarthi.competency` | evidence-bound outcome scores |
+| `vidyarthi.provider` | BYOK configuration without the API key |
+| `vidyarthi.providerKey` | API key (sessionStorage only) |
+| `vidyarthi.tutorLog` | local tutor conversation log |
+| `vidyarthi.reports` | unsigned assessment reports |
+| `vidyarthi.credentials` | signed credentials |
+| `vidyarthi.reputationLog` | peer contribution ledger |
+| `vidyarthi.activity` | activity days used for streaks |
+
+## CLI
+
+```text
+vidyarthi info
+vidyarthi validate [course_dir]
+vidyarthi courses [--root courses]
+vidyarthi assess --job JOB [--submission FILE] [--rubric FILE] [--outcomes FILE]
+vidyarthi serve [--root DIR] [--port 8080] [--open]
+vidyarthi keygen [--out DIR]
+vidyarthi verify --credential FILE --verify-key FILE
+```
+
+The browser and Python signers share the same canonical JSON rule (sorted keys,
+compact separators, UTF-8), so a credential signed in the UI verifies with the
+CLI and the reverse. Ed25519 is the default; the `hmac-dev` stdlib fallback is
+labelled in the credential and is for local demos only.
+
+## Assessment contract
+
+A portable job declares `course_id`, `course_revision`, `submission_id`,
+`runner`, `tests`, and resource `limits`. Network access is **false** and cannot
+be enabled in a default job. A runner establishes that tests passed; it does not
+establish authorship, rubric validity, credit, or degree entitlement.
+
+Reports are unsigned evidence until a separate signing component signs them.
+The UI labels every preview `unauthorized-local-preview`.
+
+## Credential kinds
+
+The UI and schemas distinguish three kinds:
+
+- `community` - peer or community review (the default)
+- `institution` - a named institution's authority
+- `legally-recognized` - requires external authority
+
+A cryptographically valid record is not automatically a legally recognized
+degree. Verification proves integrity and key possession, not accreditation.
+
+## Checks
 
 ```bash
-# 1. Validate the sample course (§3)
-python scripts/validate_course.py courses/cybersecurity-101
-# or: python main.py validate
-
-# 2. Open the offline client (§9.1) — no build step; open in a browser:
-# public/vidyarthi.html  (load course.json + quiz.json from the sample course)
-# or serve it: npm run serve  (python http.server on :8080)
-
-# 3. Run a portable assessment job (§5) — adapter translates to Pipelight steps
-python scripts/run_assessment.py --job courses/cybersecurity-101/assessments/tests/basic.json
-
-# 4. Run tests
-python -m pytest tests/ -q
+uv run python -m compileall packages apps/cli
+uv run python tools/check_imports.py
+uv run python tools/check_atomic_html.py
+uv run vidyarthi validate courses/cybersecurity-101
+uv run pytest -q
+uv run python tools/build_pages.py   # writes site/
 ```
 
-## Project structure
+GitHub Actions runs the same checks. The Pages workflow publishes the static UI
+only; it does not host learner data.
 
-| Path | Contents (§ reference) |
-| --- | --- |
-| `white_paper.md` | Spec distilled from `Vidyarthi_White_Paper.docx` v0.1 |
-| `docs/whitepaper-presentation.md` | Marp slide deck (§4.3 Stage 3 artifact example) |
-| `src/vidyarthi/` | `course`, `assessment`, `credentials`, `byok`, `gamification`, `governance` (§11.1), `sync` (§6.2) |
-| `src/security/` | Access control + data privacy helpers (§10) |
-| `schemas/` | Course, assessment-job, assessment-result, credential JSON schemas |
-| `courses/cybersecurity-101/` | Sample Fossil-ready course package (§3.2) |
-| `courses/vidyarthi-101/` | Platform documentation as a micro-course (4 lessons + capstone) |
-| `public/vidyarthi.html` | Single-file offline learning client (§9.1) |
-| `pipelight/` + `scripts/` | CI pipeline + portable job adapter (§5) |
-| `pocketbase/schema.json` | Coordination collections — not canonical authority (§9.2) |
+## Roadmap
 
-## Roadmap (§12, Phase I–VI)
+1. **Local prototype** - offline UI, versioned course, quiz engine, local
+   progress, signed credential preview.
+2. **AI factory** - BYOK, staged course generation, schema validation,
+   draft-review-publish.
+3. **Pipelight assessment** - restricted runners, deterministic fixtures,
+   signed reports.
+4. **Peer collaboration** - repository sync, signed discussions, projects.
+5. **Portable credentials** - issuer policy, revocation, cross-community
+   recognition.
+6. **Distributed governance** - replicated policy, only where a demonstrated
+   need justifies consensus.
 
-1. **Local learning prototype** — single-file client, Fossil course, Markdown+Marp, JSON quizzes, local XP. Exit: study + quiz offline.
-2. **AI course factory** — BYOK config, syllabus/lesson/slide/quiz generation, schema validation, draft→review→publish.
-3. **Pipelight assessment** — pipelines, Rust orchestration, restricted WASM, deterministic fixtures, signed reports.
-4. **Peer collaboration** — repo sharing, discovery/sync, signed discussions, search, moderation.
-5. **Portable credentials** — Ed25519 identities, credit policies, issuance/verification, revocation, export tests.
-6. **Distributed governance** — replicated policy records, cross-community recognition, ledger evaluation (only if justified).
+## License
 
-P2P networking, multimedia generation, consensus, and formal degrees do **not** block the MVP
-(Appendix B): one Fossil course, one HTML client, quiz engine, XP/competency, BYOK,
-Pipelight validation, restricted runner, signed result format, credential verifier.
-
-## Contributing / License
-
-See [CONTRIBUTING.md](CONTRIBUTING.md); MIT per [LICENSE](LICENSE).
+MIT per [LICENSE](LICENSE).

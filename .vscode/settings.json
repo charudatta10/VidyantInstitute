@@ -1,3 +1,13 @@
 {
-      "markdown.marp.html": true,
+  "markdown.marp.html": true,
+  "python.analysis.extraPaths": [
+    "packages/core/src",
+    "packages/mooc/src",
+    "packages/exam/src",
+    "packages/credentials/src",
+    "packages/p2p/src",
+    "apps/cli/src"
+  ],
+  "python.testing.pytestEnabled": true,
+  "python.testing.pytestArgs": ["tests"]
 }

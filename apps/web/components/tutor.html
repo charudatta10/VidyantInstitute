@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - Socratic tutor</title>
+<!-- @component tutor
+     @layer core
+     @inputs localStorage vidyarthi.provider; sessionStorage vidyarthi.providerKey
+     @outputs localStorage vidyarthi.provider, vidyarthi.tutorLog; postMessage toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--warn:#9a5b00;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0 0 .2rem}h2{font-size:1rem;margin:0 0 .5rem}p{margin:.35rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+label{display:block;font-weight:600;font-size:.84rem;margin:.45rem 0 .15rem}
+input,select,textarea,button{font:inherit}
+input,select,textarea{width:100%;padding:.45rem .55rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{resize:vertical}
+button{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--bad);border-color:var(--bad)}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem}
+.chat{border:1px solid var(--line);border-radius:12px;background:var(--bg);min-height:220px;max-height:360px;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:.5rem}
+.msg{border-radius:10px;padding:.5rem .65rem;max-width:88%;white-space:pre-wrap}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff}
+.msg.tutor{align-self:flex-start;background:var(--panel);border:1px solid var(--line)}
+.msg.system{align-self:center;color:var(--muted);font-size:.8rem}
+.disclosure{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:.6rem .7rem;font-size:.85rem;color:var(--muted)}
+.disclosure.remote{border-left-color:var(--warn)}
+.disclosure.local{border-left-color:var(--ok)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px;overflow:auto;font-size:.76rem}
+@media (max-width:820px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Socratic tutor</h1>
+    <p class="muted">Bring your own key. Hints before answers. No silent proxy.</p>
+  </div>
+  <span class="badge muted" id="backend">offline coach</span>
+</header>
+
+<div class="layout">
+  <main>
+    <section class="card">
+      <div class="chat" id="chat" aria-live="polite"></div>
+      <label for="prompt">Ask for a hint</label>
+      <textarea id="prompt" rows="3" placeholder="I do not understand why availability can conflict with confidentiality."></textarea>
+      <div class="row">
+        <button class="primary" id="ask" type="button">Ask tutor</button>
+        <button id="clear" type="button">Clear chat</button>
+        <button id="demo" type="button">Offline hint</button>
+      </div>
+      <p class="muted" id="status" role="status"></p>
+    </section>
+
+    <section class="card">
+      <h2>Course context (optional)</h2>
+      <p class="muted">The tutor is instructed to use only this context as ground truth and to cite lesson ids. It must not invent citations.</p>
+      <textarea id="context" rows="4" placeholder="lesson:security-fundamentals - CIA triad; attack surfaces: login, upload, dependency, port"></textarea>
+    </section>
+  </main>
+
+  <aside>
+    <section class="card">
+      <h2>BYOK provider</h2>
+      <label for="kind">Kind</label>
+      <select id="kind">
+        <option value="ollama">ollama (local)</option>
+        <option value="llamacpp">llamacpp (local)</option>
+        <option value="openai-compatible">openai-compatible</option>
+        <option value="hosted">hosted</option>
+        <option value="institutional-gateway">institutional gateway</option>
+        <option value="community-adapter">community adapter</option>
+      </select>
+      <label for="endpoint">Endpoint</label>
+      <input id="endpoint" placeholder="http://localhost:11434"/>
+      <label for="model">Model</label>
+      <input id="model" placeholder="llama3"/>
+      <label for="key">API key (memory only)</label>
+      <input id="key" type="password" autocomplete="off" placeholder="never stored in localStorage"/>
+      <div class="row">
+        <button class="primary" id="save" type="button">Save for this session</button>
+        <button id="test" type="button">Test endpoint</button>
+      </div>
+      <p class="disclosure" id="disclosure">No provider configured. The offline coach will answer with a Socratic hint.</p>
+      <p class="muted">Keys are excluded from the saved provider record. The key is kept in sessionStorage only and is cleared when this tab closes.</p>
+    </section>
+  </aside>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const PROVIDER_KEY = "vidyarthi.provider";
+  const KEY_STORE = "vidyarthi.providerKey";
+  const LOG_KEY = "vidyarthi.tutorLog";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+  const get = (key, fallback) => { try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+  const set = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  let provider = get(PROVIDER_KEY, null);
+  let log = get(LOG_KEY, []);
+
+  function isLocal(candidate) {
+    return candidate.local || candidate.kind === "ollama" || candidate.kind === "llamacpp" || candidate.endpoint.indexOf("localhost") >= 0 || candidate.endpoint.indexOf("127.0.0.1") >= 0;
+  }
+
+  function refreshProvider() {
+    if (!provider) {
+      $("backend").textContent = "offline coach";
+      $("disclosure").textContent = "No provider configured. The offline coach will answer with a Socratic hint.";
+      $("disclosure").className = "disclosure";
+      return;
+    }
+    $("kind").value = provider.kind;
+    $("endpoint").value = provider.endpoint;
+    $("model").value = provider.model || "";
+    const local = isLocal(provider);
+    $("backend").textContent = local ? "local provider" : "remote provider";
+    $("disclosure").textContent = local
+      ? "Local inference - prompts stay on your device or network."
+      : "Remote inference - prompts will be sent to " + provider.endpoint + " (kind=" + provider.kind + ").";
+    $("disclosure").className = "disclosure " + (local ? "local" : "remote");
+  }
+
+  function renderLog() {
+    $("chat").innerHTML = log.map((entry) =>
+      `<div class="msg ${esc(entry.role)}">${esc(entry.content)}</div>`
+    ).join("") || '<div class="msg system">Ask for a hint. The tutor offers questions and pointers before full answers.</div>';
+    $("chat").scrollTop = $("chat").scrollHeight;
+  }
+
+  function push(role, content) {
+    log.push({ role, content, at: new Date().toISOString() });
+    set(LOG_KEY, log);
+    renderLog();
+  }
+
+  function offlineReply(text) {
+    const lower = text.toLowerCase();
+    if (lower.indexOf("availability") >= 0 || lower.indexOf("confidentiality") >= 0) {
+      return "Start with the CIA triad definitions. Which property breaks if a service is taken offline, and which one breaks if a read is logged publicly?\n\nHint: write one concrete example of each trade-off before you decide.";
+    }
+    if (lower.indexOf("attack") >= 0 || lower.indexOf("surface") >= 0) {
+      return "Name the entry point, the trust boundary it crosses, and the CIA property most at risk.\n\nQuestion: is the risk in the parser, the credential, or the network path?";
+    }
+    return "Let us narrow it down.\n\n1. What is the smallest claim you are trying to test?\n2. What evidence would change your mind?\n3. Which course outcome does it map to?\n\nTry answering question 1 in one sentence, then I will give a hint.";
+  }
+
+  async function remoteReply(prompt) {
+    const key = sessionStorage.getItem(KEY_STORE) || "";
+    const endpoint = (provider.endpoint || "").replace(/\/$/, "");
+    if (provider.kind === "openai-compatible" || provider.kind === "hosted" || provider.kind === "institutional-gateway") {
+      const response = await fetch(endpoint + "/chat/completions", {
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, key ? { Authorization: "Bearer " + key } : {}),
+        body: JSON.stringify({
+          model: provider.model || "default",
+          messages: [
+            { role: "system", content: "You are a Socratic Vidyarthi tutor. Give a hint and a question before a full answer. Cite the provided lesson id. Never invent citations." },
+            { role: "system", content: "COURSE CONTEXT:\n" + ($("context").value || "No extra context supplied.") },
+            { role: "user", content: prompt }
+          ],
+          temperature: 0.2
+        })
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "Provider returned no text.";
+    }
+    if (provider.kind === "ollama") {
+      const response = await fetch(endpoint + "/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: provider.model || "llama3", prompt: prompt, stream: false })
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      return data.response || "Provider returned no text.";
+    }
+    throw new Error("This adapter needs a local gateway for browser calls; use the offline coach.");
+  }
+
+  $("save").addEventListener("click", () => {
+    const kind = $("kind").value;
+    const endpoint = $("endpoint").value.trim();
+    if (!endpoint) { $("status").textContent = "Endpoint is required."; return; }
+    provider = { kind, endpoint, model: $("model").value.trim(), local: isLocal({ kind, endpoint, local: false }) };
+    set(PROVIDER_KEY, provider);
+    const key = $("key").value;
+    if (key) sessionStorage.setItem(KEY_STORE, key);
+    $("key").value = "";
+    refreshProvider();
+    $("status").textContent = "Provider saved for this session. The API key was not written to localStorage.";
+    post("store", { key: PROVIDER_KEY });
+    toast("Provider saved");
+  });
+
+  $("test").addEventListener("click", async () => {
+    if (!provider) { $("status").textContent = "Save a provider first."; return; }
+    $("status").textContent = "Testing " + provider.endpoint + " ...";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(provider.endpoint, { method: "GET", signal: controller.signal });
+      $("status").textContent = "Endpoint reachable: HTTP " + response.status + ". CORS may still block chat calls.";
+    } catch (error) {
+      $("status").textContent = "Endpoint test failed: " + error.message + ". CORS or offline is likely.";
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  async function ask(prompt) {
+    const text = (prompt || $("prompt").value).trim();
+    if (!text) { $("status").textContent = "Write a question first."; return; }
+    push("user", text);
+    $("prompt").value = "";
+    $("status").textContent = "Thinking...";
+    let reply = "";
+    try {
+      if (provider) reply = await remoteReply(text);
+      else reply = offlineReply(text);
+    } catch (error) {
+      reply = "Provider call failed: " + error.message + "\n\nOffline hint:\n" + offlineReply(text);
+    }
+    push("tutor", reply);
+    $("status").textContent = "";
+    post("store", { key: LOG_KEY });
+  }
+
+  $("ask").addEventListener("click", () => ask());
+  $("demo").addEventListener("click", () => ask($("prompt").value || "I need a hint about availability and confidentiality."));
+  $("clear").addEventListener("click", () => {
+    log = [];
+    set(LOG_KEY, log);
+    renderLog();
+    $("status").textContent = "Chat cleared.";
+    post("store", { key: LOG_KEY });
+  });
+
+  refreshProvider();
+  renderLog();
+})();
+</script>
+</body>
+</html>

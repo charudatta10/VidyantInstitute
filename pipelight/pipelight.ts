@@ -1,13 +1,19 @@
-// Pipelight pipeline — Vidyarthi §5 (TypeScript, Pipelight v2+).
-// Validates the course package then runs a restricted assessment job.
-// This file declares CI orchestration; the portable application schema lives
-// in schemas/assessment-job.schema.json and is translated by scripts/run_assessment.py.
+// Pipelight pipeline - Vidyarthi section 5 (TypeScript, Pipelight v2+).
+// Enforces the monorepo boundaries, checks the atomic UI, validates the sample
+// course, then runs the portable assessment preview. The application contract
+// lives in packages/exam; apps/cli is the composition root.
 import { pipeline, step } from "pipelight";
 
-pipeline("vidyarthi-validate", {
+pipeline("vidyarthi-check", {
   triggers: [{ branches: ["main"] }],
   steps: [
-    step("validate-course", { run: "python scripts/validate_course.py courses/cybersecurity-101" }),
-    step("run-assessment", { run: "python scripts/run_assessment.py --job courses/cybersecurity-101/assessments/tests/basic.json" }),
+    step("imports", { run: "uv run python tools/check_imports.py" }),
+    step("atomic-html", { run: "uv run python tools/check_atomic_html.py" }),
+    step("validate-course", { run: "uv run vidyarthi validate courses/cybersecurity-101" }),
+    step("test", { run: "uv run pytest -q" }),
+    step("run-assessment", {
+      run:
+        "uv run vidyarthi assess --job courses/cybersecurity-101/assessments/tests/basic.json",
+    }),
   ],
 });

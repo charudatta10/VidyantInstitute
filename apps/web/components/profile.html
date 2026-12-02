@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - identity and keys</title>
+<!-- @component profile
+     @layer you
+     @inputs localStorage vidyarthi.profile; sessionStorage vidyarthi.signingKey
+     @outputs vidyarthi.profile; sessionStorage signing key; postMessage toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:14px}
+h1{font-size:1.35rem;margin:0 0 .25rem}h2{font-size:1rem;margin:0 0 .7rem}p{margin:.3rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+label{display:block;font-weight:600;font-size:.86rem;margin:.5rem 0 .2rem}
+input,textarea,button{font:inherit}
+input,textarea{width:100%;padding:.5rem .6rem;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+textarea{resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:.8rem}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.8rem}
+button{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.45rem .75rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--bad);border-color:var(--bad)}
+.badge{display:inline-block;font-size:.75rem;border:1px solid var(--line);border-radius:999px;padding:.2rem .6rem;color:var(--muted);white-space:nowrap}
+.badge.ok{color:var(--ok);border-color:currentColor}.badge.bad{color:var(--bad);border-color:currentColor}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+ul{margin:.3rem 0 .3rem 1.1rem;padding:0}li{margin:.2rem 0}
+code{background:var(--soft);padding:.08rem .3rem;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Identity and keys</h1>
+    <p class="muted">A local learner id plus an Ed25519 keypair. The signing key lives in this browser session only.</p>
+  </div>
+  <span class="badge" id="backend">no key</span>
+</header>
+
+<section class="card">
+  <h2>Local learner</h2>
+  <div class="grid">
+    <div>
+      <label for="name">Display name</label>
+      <input id="name" autocomplete="name" placeholder="Ada Lovelace"/>
+    </div>
+    <div>
+      <label for="learnerId">Learner id</label>
+      <input id="learnerId" readonly placeholder="created with the keypair"/>
+    </div>
+  </div>
+  <div class="row">
+    <button class="primary" id="create" type="button">Create or rotate keypair</button>
+    <button id="copy" type="button">Copy public key</button>
+    <button class="danger" id="forget" type="button">Forget session key</button>
+  </div>
+  <p class="muted" id="status" role="status"></p>
+</section>
+
+<section class="card">
+  <h2>Public verification key</h2>
+  <textarea id="verifyKey" rows="3" readonly placeholder="No public key yet"></textarea>
+  <p class="muted">Share this freely. Anyone can use it to verify credentials you sign. Never share the signing key.</p>
+</section>
+
+<section class="card">
+  <h2>What this proves</h2>
+  <ul>
+    <li><b>Integrity:</b> the signed credential body was not edited after signing.</li>
+    <li><b>Key possession:</b> the signer held the private key at signing time.</li>
+    <li><b>Not identity:</b> a key is not a government id, accreditation, or degree.</li>
+    <li><b>Not permanence:</b> losing the session key means you cannot sign again with this id.</li>
+  </ul>
+  <p class="muted">Fallback: if the browser lacks Ed25519 WebCrypto, this component uses HMAC-SHA256 and labels the result <code>hmac-dev</code>. That is symmetric and suitable for local demos only.</p>
+</section>
+
+<script>
+(() => {
+  "use strict";
+  const PROFILE_KEY = "vidyarthi.profile";
+  const SIGN_KEY = "vidyarthi.signingKey";
+  const BACKEND_KEY = "vidyarthi.keyBackend";
+  const $ = (id) => document.getElementById(id);
+  const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+  const get = (key, fallback) => { try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+  const set = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  const profile = get(PROFILE_KEY, null);
+  if (profile) {
+    $("name").value = profile.name || "";
+    $("learnerId").value = profile.learnerId || "";
+    $("verifyKey").value = profile.verifyKey || "";
+    $("backend").textContent = profile.backend || "unknown";
+    $("backend").className = "badge " + (sessionStorage.getItem(SIGN_KEY) ? "ok" : "bad");
+    if (!sessionStorage.getItem(SIGN_KEY)) $("status").textContent = "Profile loaded. The session signing key is missing; rotate to sign credentials again.";
+  } else {
+    $("status").textContent = "No local identity yet. Create one to sign credentials.";
+  }
+
+  async function ed25519() {
+    try {
+      const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+      const pub = await crypto.subtle.exportKey("raw", pair.publicKey);
+      const priv = await crypto.subtle.exportKey("pkcs8", pair.privateKey);
+      return { backend: "Ed25519", publicKey: b64(pub), privateKey: b64(priv) };
+    } catch { return null; }
+  }
+
+  async function hmac() {
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    return { backend: "hmac-dev", publicKey: b64(raw), privateKey: b64(raw) };
+  }
+
+  async function create() {
+    $("status").textContent = "Generating keypair...";
+    const keys = (await ed25519()) || (await hmac());
+    const learnerId = "did:vidyarthi:" + hex(crypto.getRandomValues(new Uint8Array(12)));
+    const record = {
+      learnerId,
+      name: $("name").value.trim() || "Local learner",
+      verifyKey: keys.publicKey,
+      backend: keys.backend,
+      createdAt: new Date().toISOString(),
+    };
+    set(PROFILE_KEY, record);
+    sessionStorage.setItem(SIGN_KEY, keys.privateKey);
+    sessionStorage.setItem(BACKEND_KEY, keys.backend);
+    $("learnerId").value = learnerId;
+    $("verifyKey").value = keys.publicKey;
+    $("backend").textContent = keys.backend;
+    $("backend").className = "badge ok";
+    $("status").textContent = keys.backend === "Ed25519"
+      ? "Ed25519 keypair created. The private key is in this tab's sessionStorage only."
+      : "Ed25519 is unavailable here; created an hmac-dev demo keypair instead.";
+    toast("Keypair created");
+    post("store", { key: PROFILE_KEY });
+  }
+
+  $("create").addEventListener("click", create);
+
+  $("copy").addEventListener("click", async () => {
+    const value = $("verifyKey").value.trim();
+    if (!value) { toast("No public key to copy"); return; }
+    try { await navigator.clipboard.writeText(value); toast("Public key copied"); }
+    catch { $("verifyKey").select(); toast("Select and copy the key manually"); }
+  });
+
+  $("forget").addEventListener("click", () => {
+    sessionStorage.removeItem(SIGN_KEY);
+    sessionStorage.removeItem(BACKEND_KEY);
+    $("backend").className = "badge bad";
+    $("status").textContent = "Session signing key removed. The public profile remains.";
+    toast("Session key removed");
+  });
+
+  $("name").addEventListener("change", () => {
+    const current = get(PROFILE_KEY, null);
+    if (!current) return;
+    current.name = $("name").value.trim() || "Local learner";
+    set(PROFILE_KEY, current);
+    post("store", { key: PROFILE_KEY });
+  });
+})();
+</script>
+</body>
+</html>

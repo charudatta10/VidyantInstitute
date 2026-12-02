@@ -37,5 +37,5 @@ review → **pinned release** → learners use that revision. Later edits create
 **new revisions**; forks preserve attribution. Validate any package with:
 
 ```bash
-python scripts/validate_course.py <course-dir>
+uv run vidyarthi validate <course-dir>
 ```

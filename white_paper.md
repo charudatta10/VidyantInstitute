@@ -175,7 +175,8 @@ evidence, anomaly detection, reassessment; no popularity-gated education.
 
 ## 8. Identity, credentials, credits (§8)
 
-Portable, verifiable, issuer-bound — Ed25519 signed records first, blockchain later.
+Portable, verifiable, issuer-bound — Ed25519 signed records first. No blockchain is
+planned unless a demonstrated governance need requires shared ordering or consensus.
 Credential: id, learner/pubkey, course+revision, outcomes, credit+system, evidence ref,
 issuer+authority, policy/date, signature, revocation pointer. Lifecycle: eligibility →
 evidence check → authorized approval → signing → learner-held distribution → signature/

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - assessment lab</title>
+<!-- @component assessment
+     @layer exam
+     @inputs localStorage vidyarthi.reports; assessment job JSON, rubric JSON, outcomes JSON
+     @outputs localStorage vidyarthi.reports; downloadable unsigned report; postMessage navigate/toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--warn:#9a5b00;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0 0 .2rem}h2{font-size:1rem;margin:0 0 .5rem}p{margin:.35rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+label{display:block;font-weight:600;font-size:.84rem;margin:.45rem 0 .15rem}
+input,textarea,button{font:inherit}
+input,textarea{width:100%;padding:.45rem .55rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:.78rem}
+button{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--bad);border-color:var(--bad)}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:.85rem}
+th,td{border:1px solid var(--line);padding:.35rem .45rem;text-align:left}
+th{background:var(--bg);font-size:.78rem;color:var(--muted)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px;overflow:auto;max-height:340px;font-size:.74rem}
+.badge{font-size:.72rem;border:1px solid var(--line);border-radius:999px;padding:.15rem .5rem;color:var(--muted)}
+.badge.ok{color:var(--ok);border-color:currentColor}.badge.bad{color:var(--bad);border-color:currentColor}.badge.warn{color:var(--warn);border-color:currentColor}
+.notice{border:1px dashed var(--line);border-radius:10px;padding:.6rem .7rem;color:var(--muted);font-size:.84rem}
+@media (max-width:860px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Assessment lab</h1>
+    <p class="muted">Validate a portable job, apply a published rubric, build an evidence report. Signing is separate.</p>
+  </div>
+  <span class="badge" id="verdict">not run</span>
+</header>
+
+<div class="layout">
+  <div>
+    <section class="card">
+      <h2>Assessment job</h2>
+      <textarea id="job" rows="12"></textarea>
+      <div class="row">
+        <button id="validate" type="button">Validate job</button>
+        <button class="primary" id="run" type="button">Run preview</button>
+        <label class="muted" for="jobFile">Load job JSON</label>
+        <input id="jobFile" type="file" accept="application/json,.json"/>
+      </div>
+      <p id="jobStatus" role="status"></p>
+    </section>
+
+    <section class="card">
+      <h2>Rubric</h2>
+      <textarea id="rubric" rows="5"></textarea>
+      <label class="muted" for="rubricFile">Load rubric JSON</label>
+      <input id="rubricFile" type="file" accept="application/json,.json"/>
+    </section>
+  </div>
+
+  <div>
+    <section class="card">
+      <h2>Test outcomes</h2>
+      <table>
+        <thead><tr><th>Test</th><th>Passed</th><th>Detail</th></tr></thead>
+        <tbody id="outcomes"></tbody>
+      </table>
+      <label for="submission">Submission text (hashed, never uploaded)</label>
+      <textarea id="submission" rows="4" placeholder="Paste the submission or a representative excerpt."></textarea>
+      <div class="row">
+        <button class="primary" id="report" type="button">Build report</button>
+        <button id="download" type="button" disabled>Download report</button>
+        <button id="toCredential" type="button">Open credential issuer</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Report</h2>
+      <p class="muted" id="reportLine">No report yet.</p>
+      <pre id="output">Run a preview to see the unsigned report.</pre>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const REPORT_KEY = "vidyarthi.reports";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+  const get = (key, fallback) => { try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+  const set = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  const SAMPLE_JOB = {
+    schema_version: "1.0",
+    job_id: "job-001",
+    course_id: "vidyarthi:cybersecurity:101",
+    course_revision: "approved-revision-id",
+    submission_id: "submission-001",
+    runner: "wasm",
+    tests: ["smoke"],
+    limits: { timeout_seconds: 30, memory_mb: 128, network: false }
+  };
+  const SAMPLE_RUBRIC = { weights: { smoke: 1.0 }, pass_threshold: 60 };
+
+  $("job").value = JSON.stringify(SAMPLE_JOB, null, 2);
+  $("rubric").value = JSON.stringify(SAMPLE_RUBRIC, null, 2);
+
+  function parseJson(id) {
+    try { return JSON.parse($(id).value); }
+    catch (error) { throw new Error(id + " is not valid JSON: " + error.message); }
+  }
+
+  function validateJob(job) {
+    const errors = [];
+    for (const field of ["schema_version", "job_id", "course_id", "course_revision", "submission_id", "runner", "tests"]) {
+      if (job[field] === undefined || job[field] === "" || (Array.isArray(job[field]) && !job[field].length)) errors.push("missing required field: " + field);
+    }
+    if (job.schema_version && job.schema_version !== "1.0") errors.push("unsupported schema_version: " + job.schema_version);
+    if (job.runner && ["wasm", "rust-restricted", "isolated"].indexOf(job.runner) < 0) errors.push("unsupported runner: " + job.runner);
+    if (job.limits && job.limits.network !== undefined && job.limits.network !== false) errors.push("limits.network must be false");
+    return errors;
+  }
+
+  function renderOutcomes(tests) {
+    $("outcomes").innerHTML = (tests || []).map((test, index) => `
+      <tr>
+        <td>${esc(test)}</td>
+        <td><input type="checkbox" data-pass="${index}" checked/></td>
+        <td><input type="text" data-detail="${index}" placeholder="optional"/></td>
+      </tr>`).join("");
+  }
+
+  function readOutcomes(tests) {
+    return (tests || []).map((test, index) => {
+      const pass = $("outcomes").querySelector(`[data-pass="${index}"]`);
+      const detail = $("outcomes").querySelector(`[data-detail="${index}"]`);
+      return { name: test, passed: Boolean(pass && pass.checked), detail: detail ? detail.value : "" };
+    });
+  }
+
+  function applyRubric(outcomes, rubric) {
+    const weights = rubric.weights || {};
+    const total = Object.values(weights).reduce((sum, value) => sum + Number(value), 0) || 1;
+    let earned = 0;
+    const details = [];
+    for (const outcome of outcomes) {
+      const weight = Number(weights[outcome.name] === undefined ? 1 : weights[outcome.name]);
+      if (outcome.passed) earned += weight;
+      details.push(outcome.name + ": " + (outcome.passed ? "pass" : "fail") + " (weight " + weight + ")");
+    }
+    const score = Math.round((100 * earned / total) * 100) / 100;
+    const threshold = Number(rubric.pass_threshold === undefined ? 60 : rubric.pass_threshold);
+    const verdict = score >= threshold ? "PASS" : "FAIL";
+    return { score, rationale: verdict + " - score " + score + " vs threshold " + threshold + "; " + details.join("; ") };
+  }
+
+  async function sha256(text) {
+    const bytes = new TextEncoder().encode(text);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  $("validate").addEventListener("click", () => {
+    try {
+      const job = parseJson("job");
+      const errors = validateJob(job);
+      $("jobStatus").innerHTML = errors.length
+        ? '<span class="badge bad">INVALID</span> ' + errors.map(esc).join("; ")
+        : '<span class="badge ok">VALID</span> job matches the portable contract.';
+      renderOutcomes(job.tests);
+      $("verdict").textContent = errors.length ? "invalid" : "valid";
+      $("verdict").className = "badge " + (errors.length ? "bad" : "ok");
+    } catch (error) {
+      $("jobStatus").innerHTML = '<span class="badge bad">ERROR</span> ' + esc(error.message);
+    }
+  });
+
+  $("run").addEventListener("click", async () => {
+    try {
+      const job = parseJson("job");
+      const rubric = parseJson("rubric");
+      const errors = validateJob(job);
+      if (errors.length) {
+        $("jobStatus").innerHTML = '<span class="badge bad">INVALID</span> ' + errors.map(esc).join("; ");
+        return;
+      }
+      const outcomes = readOutcomes(job.tests);
+      const graded = applyRubric(outcomes, rubric);
+      const report = {
+        submission_hash: await sha256($("submission").value || "demo-submission"),
+        course_revision: job.course_revision,
+        test_version: "tests-v1",
+        rubric_version: "rubric-v1",
+        runner: job.runner,
+        runtime_version: "vidyarthi-web-0.4.0",
+        limits: job.limits || { timeout_seconds: 30, memory_mb: 128, network: false },
+        test_outcomes: outcomes,
+        score: graded.score,
+        grading_rationale: graded.rationale,
+        signing_identity: "unauthorized-local-preview",
+        timestamp: Math.floor(Date.now() / 1000)
+      };
+      const reports = get(REPORT_KEY, []);
+      reports.push(report);
+      set(REPORT_KEY, reports);
+      $("output").textContent = JSON.stringify(report, null, 2);
+      $("reportLine").innerHTML = '<span class="badge ' + (graded.score >= (rubric.pass_threshold || 60) ? "ok" : "warn") + '">' + esc(graded.rationale.split(" - ")[0]) + "</span> score " + graded.score + " - unsigned preview";
+      $("download").disabled = false;
+      $("verdict").textContent = graded.score >= (rubric.pass_threshold || 60) ? "pass" : "fail";
+      $("verdict").className = "badge " + (graded.score >= (rubric.pass_threshold || 60) ? "ok" : "warn");
+      post("store", { key: REPORT_KEY });
+      toast("Report built");
+    } catch (error) {
+      $("jobStatus").innerHTML = '<span class="badge bad">ERROR</span> ' + esc(error.message);
+    }
+  });
+
+  $("report").addEventListener("click", () => $("run").click());
+
+  $("download").addEventListener("click", () => {
+    const text = $("output").textContent;
+    if (!text || text.indexOf("Run a preview") === 0) return;
+    const blob = new Blob([text], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "vidyarthi-assessment-report.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast("Report downloaded");
+  });
+
+  $("toCredential").addEventListener("click", () => post("navigate", { target: "issue" }));
+
+  $("jobFile").addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try { $("job").value = await file.text(); $("validate").click(); toast("Job loaded"); }
+    catch (error) { $("jobStatus").textContent = "Could not read file: " + error.message; }
+    finally { event.target.value = ""; }
+  });
+  $("rubricFile").addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try { $("rubric").value = await file.text(); toast("Rubric loaded"); }
+    catch (error) { $("jobStatus").textContent = "Could not read file: " + error.message; }
+    finally { event.target.value = ""; }
+  });
+
+  $("validate").click();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vidyarthi - roles and permissions</title>
+<!-- @component roles
+     @layer p2p
+     @inputs none; local role and action selection
+     @outputs permission and issuer-authorization result; postMessage toast -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#171a21;--muted:#5b6270;--line:#d8dce4;--accent:#2f6fed;--ok:#177a4a;--bad:#b3261e;--warn:#9a5b00;--soft:#eef2fb;--radius:14px}
+[data-theme="dark"]{--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--panel:#171a21;--ink:#e9ecf3;--muted:#a3aab8;--line:#2a303c;--accent:#7aa2ff;--ok:#5bd39a;--bad:#ff8a80;--warn:#ffc266;--soft:#1b2130}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:18px}
+header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0 0 .2rem}h2{font-size:1rem;margin:0 0 .6rem}p{margin:.35rem 0}
+.muted{color:var(--muted);font-size:.88rem}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.7rem}
+.role{border:1px solid var(--line);border-radius:12px;padding:.8rem;background:var(--bg);cursor:pointer;text-align:left;font:inherit}
+.role:hover{border-color:var(--accent)}
+.role[aria-pressed="true"]{border-color:var(--accent);background:var(--soft)}
+.role b{display:block;font-size:.94rem;margin-bottom:.15rem}
+.role code{font-size:.72rem;color:var(--muted);background:transparent}
+.tags{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.4rem}
+.tag{font-size:.7rem;border:1px solid var(--line);border-radius:999px;padding:.1rem .45rem;color:var(--muted)}
+label{display:block;font-weight:600;font-size:.84rem;margin:.5rem 0 .15rem}
+input,select,button{font:inherit}
+input,select{width:100%;max-width:420px;padding:.45rem .55rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button.action{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:.42rem .7rem;cursor:pointer;font-weight:600}
+button.action:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem;align-items:center}
+.result{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg);margin-top:.7rem}
+.result.ok{border-color:var(--ok)}.result.bad{border-color:var(--bad)}
+.result b{font-size:1.02rem}
+table{border-collapse:collapse;width:100%;font-size:.84rem}
+th,td{border:1px solid var(--line);padding:.35rem .45rem;text-align:left;vertical-align:top}
+th{background:var(--bg);font-size:.78rem;color:var(--muted)}
+.badge{font-size:.72rem;border:1px solid var(--line);border-radius:999px;padding:.15rem .5rem;color:var(--muted)}
+.badge.ok{color:var(--ok);border-color:currentColor}.badge.bad{color:var(--bad);border-color:currentColor}.badge.warn{color:var(--warn);border-color:currentColor}
+.notice{border:1px dashed var(--line);border-radius:10px;padding:.6rem .7rem;color:var(--muted);font-size:.84rem}
+code{background:var(--soft);padding:.08rem .3rem;border-radius:4px}
+@media (max-width:700px){table{font-size:.78rem}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Roles and permissions</h1>
+    <p class="muted">Seven flat roles, scoped actions, no token-weighted voting. Authority is explicit, not purchased.</p>
+  </div>
+  <span class="badge" id="count">7 roles</span>
+</header>
+
+<section class="card">
+  <h2>Choose a role</h2>
+  <div class="grid" id="roles"></div>
+</section>
+
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+  <section class="card">
+    <h2>Check an action</h2>
+    <label for="action">Action</label>
+    <select id="action"></select>
+    <div class="row"><button class="primary" id="check" type="button">Check permission</button></div>
+    <div class="result" id="checkResult"><b>Not checked</b><p class="muted">Pick a role and an action.</p></div>
+  </section>
+
+  <section class="card">
+    <h2>Issuer authorization</h2>
+    <label for="kind">Credential kind</label>
+    <select id="kind">
+      <option value="community">community</option>
+      <option value="institution">institution</option>
+      <option value="legally-recognized">legally-recognized</option>
+      <option value="token-holder">token-holder (not valid)</option>
+    </select>
+    <div class="row"><button class="primary" id="issuer" type="button">Check issuer authority</button></div>
+    <div class="result" id="issuerResult"><b>Not checked</b><p class="muted">Only the credential-issuer role may issue, and only for a published kind.</p></div>
+    <p class="notice">The role table checks scope. A credit policy must still authorize the specific course and kind. A token balance never grants issuance.</p>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Permission matrix</h2>
+  <table>
+    <thead><tr><th>Role</th><th>Scoped actions</th></tr></thead>
+    <tbody id="matrix"></tbody>
+  </table>
+</section>
+
+<script>
+(() => {
+  "use strict";
+  const PERMISSIONS = {
+    "learner": ["study", "submit", "discuss", "export-own-data"],
+    "course-author": ["create-course", "edit-draft", "propose-release"],
+    "course-reviewer": ["review-course", "approve-assessment-design"],
+    "assessment-operator": ["run-assessment-job", "sign-result"],
+    "credential-issuer": ["issue-credential", "revoke-credential"],
+    "network-maintainer": ["maintain-software", "maintain-protocol"],
+    "community-moderator": ["moderate-discussion", "report-abuse"],
+  };
+  const KINDS = ["community", "institution", "legally-recognized"];
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const post = (type, payload) => { try { if (parent !== window) parent.postMessage({ source: "vidyarthi", type, payload }, "*"); } catch {} };
+  const toast = (message) => post("toast", { message });
+  let role = "learner";
+
+  function applyTheme(theme) {
+    if (!theme || theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme(localStorage.getItem("vidyarthi.theme") || "auto");
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.source === "vidyarthi" && data.type === "theme") applyTheme(data.theme);
+  });
+
+  function can(roleName, action) {
+    return (PERMISSIONS[roleName] || []).indexOf(action) >= 0;
+  }
+  function isAuthorizedIssuer(roleName, kind) {
+    return roleName === "credential-issuer" && KINDS.indexOf(kind) >= 0;
+  }
+
+  const allActions = [...new Set(Object.values(PERMISSIONS).flat())].sort();
+
+  function renderRoles() {
+    $("roles").innerHTML = Object.keys(PERMISSIONS).map((name) =>
+      '<button class="role" type="button" data-role="' + esc(name) + '" aria-pressed="' + (name === role) + '">' +
+      "<b>" + esc(name) + "</b>" +
+      '<div class="tags">' + PERMISSIONS[name].map((action) => '<span class="tag">' + esc(action) + "</span>").join("") + "</div>" +
+      "</button>"
+    ).join("");
+    $("roles").querySelectorAll("[data-role]").forEach((button) => {
+      button.addEventListener("click", () => { role = button.dataset.role; renderRoles(); check(); issuerCheck(); });
+    });
+  }
+
+  function renderMatrix() {
+    $("matrix").innerHTML = Object.keys(PERMISSIONS).map((name) =>
+      "<tr><td><b>" + esc(name) + "</b></td><td>" + PERMISSIONS[name].map((action) => "<code>" + esc(action) + "</code>").join(" ") + "</td></tr>"
+    ).join("");
+    $("count").textContent = Object.keys(PERMISSIONS).length + " roles";
+  }
+
+  function check() {
+    const action = $("action").value;
+    const ok = can(role, action);
+    $("checkResult").className = "result " + (ok ? "ok" : "bad");
+    $("checkResult").innerHTML = "<b>" + (ok ? "ALLOWED" : "DENIED") + "</b><p>" +
+      esc(role) + " " + (ok ? "may" : "may not") + " perform " + esc(action) + ".</p>" +
+      (ok ? "" : '<p class="muted">No role accumulates permissions implicitly. Scope is granted per action.</p>');
+    toast(ok ? "Allowed" : "Denied");
+  }
+
+  function issuerCheck() {
+    const kind = $("kind").value;
+    const ok = isAuthorizedIssuer(role, kind);
+    $("issuerResult").className = "result " + (ok ? "ok" : "bad");
+    $("issuerResult").innerHTML = "<b>" + (ok ? "AUTHORIZED" : "NOT AUTHORIZED") + "</b><p>" +
+      esc(role) + " " + (ok ? "may be authorized to issue" : "may not issue") + " a " + esc(kind) + " credential.</p>" +
+      (ok ? '<p class="muted">A published credit policy must still approve the course, outcomes, and evidence.</p>'
+          : '<p class="muted">Token holdings, reputation, and XP never grant issuance authority.</p>');
+    toast(ok ? "Issuer role accepted" : "Issuer role rejected");
+  }
+
+  $("action").innerHTML = allActions.map((action) => '<option value="' + esc(action) + '">' + esc(action) + "</option>").join("");
+  $("check").addEventListener("click", check);
+  $("issuer").addEventListener("click", issuerCheck);
+  renderRoles();
+  renderMatrix();
+  check();
+  issuerCheck();
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Exercise — issue and verify a credential
 
-Using `src/vidyarthi/credentials.py`:
+Using `packages/credentials/src/vidyarthi_credentials/issuer.py`:
 
 1. Generate an issuer keypair and build a `community` credential for
    `vidyarthi:platform:101` bound to your learner identifier and the current
