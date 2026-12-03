@@ -2,7 +2,7 @@
 
 Course ID: `vidyarthi:platform:101` v1.0.0
 Credit (descriptive only, §3.3): 1 (vidyarthi-proposed) — does not auto-confer entitlement.
-Source spec: `white_paper.md` (from `Vidyarthi_White_Paper.docx` v0.1).
+Source spec: [Vidyarthi technical white paper](../../white_paper.md) (v0.1).
 
 ## Outcomes
 1. Describe Vidyarthi's local-first architecture and six logical layers.

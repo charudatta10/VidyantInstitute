@@ -1,9 +1,8 @@
 # Vidyarthi — Technical White Paper and Preliminary Architecture Specification
 
-> Source: `Vidyarthi_White_Paper.docx` — **Version 0.1, Initial Proposal, 11 Oct 2026,
+> Source: [original Word document](https://github.com/charudatta10/VidyantInstitute/blob/73e6801801c40b8d474310de1eaea6115a34df2e/Vidyarthi_White_Paper.docx) — **Version 0.1, Initial Proposal, 11 Oct 2026,
 > status: Proposed architecture. Project: Vidyarthi — Digital Distributed University.**
 > This file distills the docx so the repo is inspectable without proprietary tooling (§1.3).
-> The docx remains the archival source; this markdown is a faithful derivative.
 > Status: architectural proposal — components are not all integrated, no independent
 > security audit is claimed, and future credentials are not automatically accredited (§C).
 
