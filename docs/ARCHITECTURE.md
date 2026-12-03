@@ -142,6 +142,15 @@ The shell groups navigation as Learn, Assess and certify, Community, and You.
 Each component can also be opened directly, which keeps it usable in a
 classroom, on a USB stick, or inside another host.
 
+The assessment lab embeds the binary form of `tools/rubric.wat` in its
+`rubricModule` constant. After editing the WAT, regenerate the constant from
+the repository root with the command below. Paste the printed base64 into the
+component; neither the site build nor learners need a WASM toolchain.
+
+```sh
+uv run --no-project --with wasmtime python -c "import base64,pathlib,wasmtime; print(base64.b64encode(wasmtime.wat2wasm(pathlib.Path('tools/rubric.wat').read_text())).decode())"
+```
+
 ## Adding a package
 
 1. Create `packages/<name>/pyproject.toml` with `hatchling`.

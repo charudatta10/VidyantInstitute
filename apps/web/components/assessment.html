@@ -160,20 +160,30 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:
     });
   }
 
-  function applyRubric(outcomes, rubric) {
+  // Compiled from tools/rubric.wat. Inline to keep this component standalone.
+  const rubricModule = "AGFzbQEAAAABBwFgAn9/AXwDAwIAAAUDAQABBxcCBm1lbW9yeQIACnBlcmNlbnRhZ2UAAQpiAiYBAXwCQANAIAAgAU8NASACIAArAwCgIQIgAEEIaiEADAALCyACCzkBAXxBACAAEAAhAiACRAAAAAAAAAAAYQRARAAAAAAAAPA/IQILRAAAAAAAAFlAIAAgARAAoiACowsASQRuYW1lAQYBAANzdW0CKQIAAwAFc3RhcnQBA2VuZAIDc3VtAQMABXNwbGl0AQNlbmQCBXRvdGFsAw8BAAIABGRvbmUBBG5leHQ=";
+  let scorer;
+  async function applyRubric(outcomes, rubric) {
+    scorer ??= WebAssembly.instantiate(Uint8Array.from(atob(rubricModule), c => c.charCodeAt(0)));
+    const { memory, percentage } = (await scorer).instance.exports;
     const weights = rubric.weights || {};
-    const total = Object.values(weights).reduce((sum, value) => sum + Number(value), 0) || 1;
-    let earned = 0;
+    const configured = Object.values(weights).map(Number);
+    const earned = [];
     const details = [];
     for (const outcome of outcomes) {
       const weight = Number(weights[outcome.name] === undefined ? 1 : weights[outcome.name]);
-      if (outcome.passed) earned += weight;
+      if (outcome.passed) earned.push(weight);
       details.push(outcome.name + ": " + (outcome.passed ? "pass" : "fail") + " (weight " + weight + ")");
     }
-    const score = Math.round((100 * earned / total) * 100) / 100;
+    const size = 8 * (configured.length + earned.length);
+    if (size > memory.buffer.byteLength) memory.grow(Math.ceil((size - memory.buffer.byteLength) / 65536));
+    const values = new Float64Array(memory.buffer);
+    values.set(configured);
+    values.set(earned, configured.length);
+    const score = Math.round(percentage(configured.length * 8, size) * 100) / 100;
     const threshold = Number(rubric.pass_threshold === undefined ? 60 : rubric.pass_threshold);
     const verdict = score >= threshold ? "PASS" : "FAIL";
-    return { score, rationale: verdict + " - score " + score + " vs threshold " + threshold + "; " + details.join("; ") };
+    return { score, passed: score >= threshold, rationale: verdict + " - score " + score + " vs threshold " + threshold + "; " + details.join("; ") };
   }
 
   async function sha256(text) {
@@ -207,7 +217,7 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:
         return;
       }
       const outcomes = readOutcomes(job.tests);
-      const graded = applyRubric(outcomes, rubric);
+      const graded = await applyRubric(outcomes, rubric);
       const report = {
         submission_hash: await sha256($("submission").value || "demo-submission"),
         course_revision: job.course_revision,
@@ -226,10 +236,10 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:
       reports.push(report);
       set(REPORT_KEY, reports);
       $("output").textContent = JSON.stringify(report, null, 2);
-      $("reportLine").innerHTML = '<span class="badge ' + (graded.score >= (rubric.pass_threshold || 60) ? "ok" : "warn") + '">' + esc(graded.rationale.split(" - ")[0]) + "</span> score " + graded.score + " - unsigned preview";
+      $("reportLine").innerHTML = '<span class="badge ' + (graded.passed ? "ok" : "warn") + '">' + esc(graded.rationale.split(" - ")[0]) + "</span> score " + graded.score + " - unsigned preview";
       $("download").disabled = false;
-      $("verdict").textContent = graded.score >= (rubric.pass_threshold || 60) ? "pass" : "fail";
-      $("verdict").className = "badge " + (graded.score >= (rubric.pass_threshold || 60) ? "ok" : "warn");
+      $("verdict").textContent = graded.passed ? "pass" : "fail";
+      $("verdict").className = "badge " + (graded.passed ? "ok" : "warn");
       post("store", { key: REPORT_KEY });
       toast("Report built");
     } catch (error) {

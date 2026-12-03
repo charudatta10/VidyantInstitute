@@ -1,5 +1,11 @@
 # Vidyarthi - Digital Distributed University
 
+[Open the learning UI on GitHub Pages](https://charudatta10.github.io/VidyantInstitute/).
+The assessment lab computes weighted scores with an embedded WebAssembly module
+(`tools/rubric.wat`); this is a local preview of supplied test outcomes, not a
+sandbox that runs submissions. The remaining components use browser APIs.
+Pages does not run the Python CLI or host user data.
+
 Vidyarthi is a peer-to-peer, AI-assisted micro-learning university: versioned
 course packages, an offline-first web UI, portable assessment jobs, user-owned
 AI providers, peer sync, and signed credentials.
